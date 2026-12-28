@@ -1,0 +1,16 @@
+{
+  "name": "ppjt-lookup-apk",
+  "version": "1.0.0",
+  "private": true,
+  "description": "평택(P-PJT) 설비 호기 조회 현장 앱 (일보 엑셀 업로드 + IndexedDB 저장, 오프라인)",
+  "scripts": {
+    "sync": "npx cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.1.2",
+    "@capacitor/core": "^6.1.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.1.2"
+  }
+}

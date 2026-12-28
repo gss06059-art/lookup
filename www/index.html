@@ -1,0 +1,1379 @@
+<!DOCTYPE html>
+<html lang="ko" data-wide>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>평택 설비 호기 조회</title>
+<style>
+  :root {
+    --ground: #F6F7F9;
+    --card: #FFFFFF;
+    --fill: #F3F4F6;
+    --text: #111214;
+    --quiet: #6B7078;
+    --faint: #9AA0A8;
+    --key: #000000;
+    --on-key: #FFFFFF;
+    --red: #D92D20;
+    --red-bg: rgba(217, 45, 32, 0.10);
+    --green: #067647;
+    --green-bg: rgba(6, 118, 71, 0.10);
+    --blue: #155EEF;
+    --blue-bg: rgba(21, 94, 239, 0.10);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: #101114;
+      --card: #1B1D22;
+      --fill: rgba(255,255,255,0.07);
+      --text: #F4F5F7;
+      --quiet: #B6BAC4;
+      --faint: #7E8490;
+      --key: #F4F5F7;
+      --on-key: #111214;
+      --red: #F97066;
+      --red-bg: rgba(249, 112, 102, 0.16);
+      --green: #47CD89;
+      --green-bg: rgba(71, 205, 137, 0.16);
+      --blue: #84ADFF;
+      --blue-bg: rgba(132, 173, 255, 0.16);
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--ground);
+    color: var(--text);
+    font-family: Pretendard, system-ui, -apple-system, sans-serif;
+    font-variant-numeric: tabular-nums;
+    word-break: keep-all;
+    overflow-wrap: break-word;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .wrap {
+    max-width: 680px;
+    margin: 0 auto;
+    padding: 20px 16px calc(32px + env(safe-area-inset-bottom));
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 4px 2px 0;
+  }
+  h1 {
+    margin: 0;
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+  }
+  .meta {
+    font-size: 12px;
+    color: var(--quiet);
+    line-height: 1.4;
+    margin-top: 2px;
+  }
+  .update-link {
+    min-height: 36px;
+    padding: 0 12px;
+    border-radius: 999px;
+    background: var(--fill);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 600;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    white-space: nowrap;
+    cursor: pointer;
+    flex: none;
+    transition: transform 120ms ease-out;
+  }
+  .update-link:active { transform: scale(0.96); }
+  .upload-note {
+    font-size: 11.5px;
+    color: var(--quiet);
+    line-height: 1.4;
+    margin-top: 3px;
+    word-break: break-all;
+  }
+  .upload-note .warn { color: var(--red); font-weight: 600; }
+  .upload-note .err { color: var(--red); font-weight: 600; }
+  .mini-link {
+    border: none;
+    background: transparent;
+    color: var(--quiet);
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    text-decoration: underline;
+    padding: 2px 4px;
+    cursor: pointer;
+  }
+  .card {
+    background: var(--card);
+    border-radius: 20px;
+    padding: 16px;
+  }
+  .search-box {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .input-wrap {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+  }
+  textarea {
+    width: 100%;
+    min-height: 52px;
+    max-height: 220px;
+    padding: 14px 48px 14px 14px;
+    border: none;
+    border-radius: 12px;
+    background: var(--fill);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 16px;
+    line-height: 1.45;
+    resize: none;
+    appearance: none;
+    outline: none;
+    transition: box-shadow 150ms ease-out;
+  }
+  textarea::placeholder { color: var(--faint); }
+  textarea:focus { box-shadow: 0 0 0 2px var(--key); }
+  .clear-btn {
+    position: absolute;
+    right: 6px;
+    top: 4px;
+    width: 44px;
+    height: 44px;
+    border: none;
+    border-radius: 12px;
+    background: transparent;
+    color: var(--quiet);
+    font-size: 18px;
+    cursor: pointer;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    transition: transform 120ms ease-out;
+  }
+  .clear-btn.show { display: flex; }
+  .clear-btn:active { transform: scale(0.92); }
+  .chips {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .chip {
+    min-height: 36px;
+    padding: 0 14px;
+    border: none;
+    border-radius: 999px;
+    background: var(--fill);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: transform 120ms ease-out, background 150ms ease-out, color 150ms ease-out;
+  }
+  .chip:active { transform: scale(0.96); }
+  .section-label {
+    font-size: 13px;
+    color: var(--quiet);
+    margin: 0 2px 8px;
+  }
+  .result-card {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .result-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .equip-title {
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    min-width: 0;
+  }
+  .badge {
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 10px;
+    border-radius: 999px;
+    white-space: nowrap;
+    flex: none;
+  }
+  .badge.run { background: var(--green-bg); color: var(--green); }
+  .badge.red { background: var(--red-bg); color: var(--red); }
+  .badge.type { background: var(--blue-bg); color: var(--blue); }
+  .mode-seg {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+    background: var(--fill);
+    padding: 4px;
+    border-radius: 10px;
+  }
+  .mode-btn {
+    min-height: 38px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--quiet);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 140ms ease-out, color 140ms ease-out;
+  }
+  .mode-btn.active {
+    background: var(--key);
+    color: var(--on-key);
+  }
+  .output-box {
+    background: var(--fill);
+    border-radius: 12px;
+    padding: 14px;
+    font-family: Pretendard, system-ui, sans-serif;
+    font-size: 14.5px;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    word-break: break-word;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  .primary-btn {
+    width: 100%;
+    min-height: 48px;
+    border: none;
+    border-radius: 12px;
+    background: var(--key);
+    color: var(--on-key);
+    font-family: inherit;
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform 120ms ease-out;
+  }
+  .primary-btn:active { transform: scale(0.98); }
+  .match-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .match-row {
+    min-height: 48px;
+    padding: 10px 12px;
+    border: none;
+    border-radius: 12px;
+    background: transparent;
+    color: var(--text);
+    font-family: inherit;
+    font-size: 15px;
+    text-align: left;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    transition: background 120ms ease-out, transform 120ms ease-out;
+  }
+  .match-row:hover, .match-row:active { background: var(--fill); }
+  .match-row:active { transform: scale(0.99); }
+  .match-left { min-width: 0; }
+  .match-title { font-weight: 600; }
+  .match-sub {
+    font-size: 12px;
+    color: var(--quiet);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .empty {
+    text-align: center;
+    padding: 26px 12px;
+    color: var(--quiet);
+    font-size: 15px;
+    line-height: 1.5;
+  }
+  .hint {
+    font-size: 12px;
+    color: var(--quiet);
+    padding: 0 2px;
+    line-height: 1.45;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div style="min-width:0;">
+      <h1>평택 설비 호기 조회</h1>
+      <div class="meta" id="meta">P-PJT · 일보 없음</div>
+      <div class="upload-note" id="uploadNote" style="display:none;"></div>
+    </div>
+    <label class="update-link" id="xlsxLabel" for="xlsxFile" role="button">일보 엑셀 올리기</label>
+    <input type="file" id="xlsxFile" accept=".xlsx,.xlsm,.xls" style="display:none">
+  </header>
+
+  <section class="card search-box">
+    <div class="input-wrap">
+      <textarea id="q" rows="1" placeholder="설비ID · C/H · 시리얼 · 모델명 · 기둥번호 검색 (예: 호기명-PM1)" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" enterkeyhint="search"></textarea>
+      <button type="button" class="clear-btn" id="clearBtn" aria-label="지우기">×</button>
+    </div>
+  </section>
+
+  <div id="resultArea" aria-live="polite"></div>
+  <div id="recentArea"></div>
+
+  <div class="hint" style="padding:0 2px;">평택 P-PJT 전용 · 일반 글씨 기준(빨간 글씨는 일반 기록이 없을 때만 표시) · DRY 우선, BOOSTER가 함께 있으면 전환 가능</div>
+</div>
+
+<script src="data.js"></script>
+<script src="xlsx.full.min.js"></script>
+<script>
+(function() {
+  const XLSX_LIB = window.XLSX;
+  const BUNDLED_DATA = window.EQUIP_DATA || { updated: '', source: '', stats: {}, items: {}, booster: {} };
+  let DATA = BUNDLED_DATA;
+  let ITEMS = DATA.items || {};
+  let BOOSTER = DATA.booster || {};
+  let KEYS = [];
+  let KEY_INDEX = {};
+  let FLAT_INDEX = {};
+  let SEARCH = [];
+  let uploadMeta = null;
+  let lastResult = null;
+
+  const metaEl = document.getElementById('meta');
+  const uploadNote = document.getElementById('uploadNote');
+  const xlsxFile = document.getElementById('xlsxFile');
+  const qEl = document.getElementById('q');
+  const clearBtn = document.getElementById('clearBtn');
+  const resultArea = document.getElementById('resultArea');
+  const recentArea = document.getElementById('recentArea');
+
+  function normText(s) {
+    return String(s == null ? '' : s).toUpperCase().replace(/\s+/g, '').replace(/_/g, '-');
+  }
+  function flatKey(s) {
+    return String(s == null ? '' : s).toUpperCase().replace(/[\s_\-]+/g, '');
+  }
+  function pad2(n) { return String(n).padStart(2, '0'); }
+
+  function rebuildIndex() {
+    KEYS = Object.keys(ITEMS);
+    KEY_INDEX = {};
+    FLAT_INDEX = {};
+    SEARCH = [];
+    for (let i = 0; i < KEYS.length; i++) {
+      const k = KEYS[i];
+      const rec = ITEMS[k];
+      if (!rec) continue;
+      KEY_INDEX[normText(k)] = k;
+      FLAT_INDEX[flatKey(k)] = k;
+      const blob = normText([rec[0], rec[1], rec[2], rec[3], rec[4]].join(' '));
+      SEARCH.push({
+        k: k,
+        nk: normText(k),
+        fk: flatKey(k),
+        blob: blob,
+        red: rec[7] === 1 || rec[7] === true,
+        type: rec[6] || ''
+      });
+    }
+  }
+
+  function countStats() {
+    const st = DATA.stats || null;
+    if (st && typeof st.activeKeys === 'number' && typeof st.redOnlyKeys === 'number') return st;
+    let redCount = 0;
+    for (let i = 0; i < KEYS.length; i++) {
+      const rec = ITEMS[KEYS[i]];
+      if (rec && (rec[7] === 1 || rec[7] === true)) redCount++;
+    }
+    return { activeKeys: KEYS.length - redCount, redOnlyKeys: redCount, general: KEYS.length - redCount, red: redCount };
+  }
+
+  function fmtClock(ts) {
+    const d = new Date(ts);
+    return `${d.getMonth() + 1}/${d.getDate()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  }
+
+  function renderMeta() {
+    const st = countStats();
+    const upd = (DATA.updated || '').replace(/-/g, '');
+    const datePart = upd.length >= 8 ? upd.slice(2) : upd;
+    if (!KEYS.length) {
+      metaEl.textContent = 'P-PJT · 일보 없음';
+    } else {
+      metaEl.textContent = `P-PJT · 일보 ${datePart || '-'} · ${KEYS.length.toLocaleString()}대 (일반 ${Number(st.activeKeys || 0).toLocaleString()} · 빨간 글씨 ${Number(st.redOnlyKeys || 0).toLocaleString()})`;
+    }
+    if (!uploadMeta || !uploadMeta.fileName) {
+      if (!uploadNote.dataset.msg) { uploadNote.style.display = 'none'; uploadNote.textContent = ''; }
+      return;
+    }
+    uploadNote.dataset.msg = '';
+    uploadNote.style.display = '';
+    uploadNote.textContent = '';
+    const line = document.createElement('div');
+    line.textContent = `업로드 ${uploadMeta.fileName} · 기준일 ${uploadMeta.updated || '-'} · 저장 ${fmtClock(uploadMeta.uploadedAt)}`;
+    uploadNote.appendChild(line);
+    if (uploadMeta.persistFailed) {
+      const w = document.createElement('div');
+      w.className = 'warn';
+      w.textContent = '기기 저장 실패 · 앱을 다시 열면 이 업로드가 사라져요.';
+      uploadNote.appendChild(w);
+    }
+    if (uploadMeta.styleOk === false) {
+      const w = document.createElement('div');
+      w.className = 'warn';
+      w.textContent = '⚠ 이 파일은 글자색(빨간 글씨)을 읽지 못해 빨간 글씨 구분 없이 전체를 표시해요.';
+      uploadNote.appendChild(w);
+    }
+    const reset = document.createElement('button');
+    reset.type = 'button';
+    reset.className = 'mini-link';
+    reset.textContent = '기본 일보로 되돌리기';
+    reset.addEventListener('click', () => {
+      const done = () => { uploadNote.dataset.msg = ''; uploadMeta = null; setData(BUNDLED_DATA, null); };
+      try { idbDel(UPLOAD_KEY).then(done, done); } catch { done(); }
+    });
+    uploadNote.appendChild(reset);
+  }
+
+  function showUploadMessage(text, isError) {
+    uploadNote.style.display = '';
+    uploadNote.dataset.msg = '1';
+    uploadNote.textContent = '';
+    const d = document.createElement('div');
+    if (isError) d.className = 'err';
+    d.textContent = text;
+    uploadNote.appendChild(d);
+  }
+
+  function setData(d, meta) {
+    DATA = d || { updated: '', source: '', stats: {}, items: {}, booster: {} };
+    ITEMS = DATA.items || {};
+    BOOSTER = DATA.booster || {};
+    rebuildIndex();
+    window.EQUIP_DATA = DATA;
+    uploadMeta = meta || null;
+    renderMeta();
+    updateSingle();
+  }
+
+  function autoResize(el, maxH) {
+    el.style.height = 'auto';
+    el.style.height = Math.min(el.scrollHeight, maxH) + 'px';
+  }
+
+  // ===== 복사: navigator.clipboard → execCommand → 선택 유지 fallback =====
+  function flashBtn(btn, msg) {
+    const prev = btn.textContent;
+    btn.textContent = msg;
+    clearTimeout(btn._t);
+    btn._t = setTimeout(() => { btn.textContent = prev; }, 1700);
+  }
+  function selectNode(el) {
+    try {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+    } catch {}
+  }
+  function copyOutput(text, outEl, btn) {
+    const done = (ok, msg) => flashBtn(btn, msg || (ok ? '복사됐어요!' : '전체 선택됨 · 길게 눌러 복사'));
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => done(true), () => {
+        // fallthrough to legacy copy
+        legacyCopy(text, outEl, btn, done);
+      });
+      return;
+    }
+    legacyCopy(text, outEl, btn, done);
+  }
+  function legacyCopy(text, outEl, btn, done) {
+    // 1) 화면의 출력 영역을 선택하고 execCommand('copy')
+    let ok = false;
+    selectNode(outEl);
+    try { ok = document.execCommand('copy'); } catch { ok = false; }
+    if (ok) { done(true); return; }
+    // 2) 숨은 textarea로 복사
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '0';
+      ta.style.left = '0';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      ta.setSelectionRange(0, text.length);
+      try { ok = document.execCommand('copy'); } catch { ok = false; }
+      document.body.removeChild(ta);
+      if (ok) { done(true); return; }
+    } catch {}
+    // 3) WebView가 막아 버리면 출력 영역을 선택 상태로 두고 안내
+    selectNode(outEl);
+    done(false);
+  }
+
+  // ===== 검색 =====
+  function findExact(line) {
+    const q = normText(line);
+    if (!q) return null;
+    if (KEY_INDEX[q]) return KEY_INDEX[q];
+    const fq = flatKey(line);
+    if (fq && FLAT_INDEX[fq]) return FLAT_INDEX[fq];
+    // ABCD1234-1 → ABCD1234-PM1
+    let m = q.match(/^(.+?)-(\d{1,2})$/);
+    if (m) {
+      const cand = `${m[1]}-PM${parseInt(m[2], 10)}`;
+      if (KEY_INDEX[cand]) return KEY_INDEX[cand];
+    }
+    // ABCD12341 같은 붙여쓰기 변형도 시도
+    m = q.match(/^(.+?)-?(\d{1,2})$/);
+    if (m) {
+      const cand = `${m[1]}-PM${parseInt(m[2], 10)}`;
+      if (KEY_INDEX[cand]) return KEY_INDEX[cand];
+    }
+    return null;
+  }
+  function prefixList(line) {
+    const q = normText(line);
+    const fq = flatKey(line);
+    if (q.length < 2) return [];
+    const active = [];
+    const red = [];
+    for (let i = 0; i < SEARCH.length; i++) {
+      const s = SEARCH[i];
+      const hit = s.nk.startsWith(q) || (fq && s.fk.startsWith(fq));
+      if (!hit) continue;
+      if (s.red) {
+        if (red.length < 40) red.push(s.k);
+      } else {
+        if (active.length < 40) active.push(s.k);
+        if (active.length >= 40) break;
+      }
+    }
+    return active.length ? active : red;
+  }
+  function fieldList(line) {
+    const q = normText(line);
+    if (q.length < 2) return { list: [], total: 0 };
+    const active = [];
+    const red = [];
+    let totalActive = 0;
+    let totalRed = 0;
+    for (let i = 0; i < SEARCH.length; i++) {
+      const s = SEARCH[i];
+      if (s.blob.indexOf(q) < 0) continue;
+      if (s.red) {
+        totalRed++;
+        if (red.length < 40) red.push(s.k);
+      } else {
+        totalActive++;
+        if (active.length < 40) active.push(s.k);
+      }
+    }
+    if (totalActive) return { list: active, total: totalActive };
+    return { list: red, total: totalRed };
+  }
+  function searchLine(line) {
+    if (!line) return { mode: 'empty' };
+    const exact = findExact(line);
+    if (exact) return { mode: 'exact', key: exact };
+    const pre = prefixList(line);
+    if (pre.length) return { mode: 'list', keys: pre, total: pre.length, kind: 'prefix' };
+    const fld = fieldList(line);
+    if (fld.list.length) return { mode: 'list', keys: fld.list, total: fld.total, kind: 'field' };
+    return { mode: 'none' };
+  }
+
+  // ===== 출력 =====
+  function recType(rec, isBooster) {
+    return rec[6] || (isBooster ? 'BOOSTER' : '');
+  }
+  function isRedRec(rec) { return rec[7] === 1 || rec[7] === true; }
+  function formatRec(rec, extra) {
+    const base = [rec[0], rec[1], rec[2], rec[3], rec[4], rec[5]].join('\n');
+    return (extra && extra.length) ? base + '\n' + extra.join('\n') : base;
+  }
+  function badgeEl(rec, isBooster) {
+    const b = document.createElement('div');
+    const isRed = isRedRec(rec);
+    if (isRed) {
+      b.className = 'badge red';
+      b.textContent = '빨간 글씨 항목';
+      return b;
+    }
+    const t = recType(rec, isBooster);
+    if (t === 'DRY' || t === 'BOOSTER') {
+      b.className = 'badge run';
+      b.textContent = `${t} · RUN`;
+    } else if (t) {
+      b.className = 'badge type';
+      b.textContent = `${t} · RUN`;
+    } else {
+      b.className = 'badge run';
+      b.textContent = 'RUN';
+    }
+    return b;
+  }
+
+  function getRecent() {
+    try { return JSON.parse(sessionStorage.getItem('ppjt_recent_eq') || '[]'); } catch { return []; }
+  }
+  function pushRecent(key) {
+    const arr = [key, ...getRecent().filter(x => x !== key)].slice(0, 6);
+    try { sessionStorage.setItem('ppjt_recent_eq', JSON.stringify(arr)); } catch {}
+    renderRecent();
+  }
+
+  function renderResult(key, extra, mode) {
+    const hasBooster = Object.prototype.hasOwnProperty.call(BOOSTER, key) && !!BOOSTER[key];
+    const useBooster = hasBooster && mode === 'booster';
+    const rec = useBooster ? BOOSTER[key] : ITEMS[key];
+    if (!rec) return;
+    const isRed = isRedRec(rec);
+    const text = formatRec(rec, extra);
+
+    const card = document.createElement('div');
+    card.className = 'card result-card';
+
+    const head = document.createElement('div');
+    head.className = 'result-head';
+    const title = document.createElement('div');
+    title.className = 'equip-title';
+    title.textContent = rec[0];
+    head.appendChild(title);
+    head.appendChild(badgeEl(rec, useBooster));
+    card.appendChild(head);
+
+    if (hasBooster) {
+      const seg = document.createElement('div');
+      seg.className = 'mode-seg';
+      seg.setAttribute('role', 'group');
+      seg.setAttribute('aria-label', '펌프 선택');
+      const bDry = document.createElement('button');
+      bDry.type = 'button';
+      bDry.className = 'mode-btn' + (!useBooster ? ' active' : '');
+      bDry.textContent = 'DRY';
+      bDry.addEventListener('click', () => renderResult(key, extra, 'dry'));
+      const bBoost = document.createElement('button');
+      bBoost.type = 'button';
+      bBoost.className = 'mode-btn' + (useBooster ? ' active' : '');
+      bBoost.textContent = 'BOOSTER';
+      bBoost.addEventListener('click', () => renderResult(key, extra, 'booster'));
+      seg.appendChild(bDry);
+      seg.appendChild(bBoost);
+      card.appendChild(seg);
+    }
+
+    const out = document.createElement('div');
+    out.className = 'output-box';
+    out.textContent = text;
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'primary-btn';
+    btn.textContent = '복사';
+    btn.addEventListener('click', () => copyOutput(text, out, btn));
+
+    card.appendChild(out);
+    card.appendChild(btn);
+
+    lastResult = { key: key, extra: extra || [], mode: useBooster ? 'booster' : 'dry' };
+    resultArea.textContent = '';
+    resultArea.appendChild(card);
+
+    if (isRed) {
+      const hint = document.createElement('div');
+      hint.className = 'hint';
+      hint.style.marginTop = '8px';
+      hint.textContent = '일반 글씨(사용 중) 기록이 없어 빨간 글씨 항목으로 표시했어요.';
+      resultArea.appendChild(hint);
+    }
+    pushRecent(key);
+  }
+
+  function renderList(keys, total) {
+    lastResult = null;
+    resultArea.textContent = '';
+    const lbl = document.createElement('div');
+    lbl.className = 'section-label';
+    const t = total || keys.length;
+    lbl.textContent = `검색 결과 ${t.toLocaleString()}건` + (t > keys.length ? ` · 상위 ${keys.length}건` : '');
+    const card = document.createElement('div');
+    card.className = 'card match-list';
+    keys.forEach(k => {
+      const rec = ITEMS[k];
+      if (!rec) return;
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'match-row';
+      const left = document.createElement('div');
+      left.className = 'match-left';
+      const title = document.createElement('div');
+      title.className = 'match-title';
+      title.textContent = rec[0];
+      const sub = document.createElement('div');
+      sub.className = 'match-sub';
+      sub.textContent = rec[1] + ' · ' + rec[2];
+      left.appendChild(title);
+      left.appendChild(sub);
+      row.appendChild(left);
+      row.appendChild(badgeEl(rec, false));
+      row.addEventListener('click', () => {
+        qEl.value = k;
+        autoResize(qEl, 140);
+        clearBtn.classList.add('show');
+        renderResult(k, [], 'dry');
+      });
+      card.appendChild(row);
+    });
+    resultArea.appendChild(lbl);
+    resultArea.appendChild(card);
+  }
+
+  function renderNotFound(q) {
+    lastResult = null;
+    resultArea.textContent = '';
+    const card = document.createElement('div');
+    card.className = 'card empty';
+    const strong = document.createElement('strong');
+    strong.textContent = q;
+    card.appendChild(strong);
+    card.appendChild(document.createElement('br'));
+    card.appendChild(document.createTextNode('시트에 없어요.'));
+    resultArea.appendChild(card);
+  }
+
+  function renderRecent() {
+    const arr = getRecent();
+    recentArea.textContent = '';
+    if (!arr.length || qEl.value.trim()) return;
+    const lbl = document.createElement('div');
+    lbl.className = 'section-label';
+    lbl.textContent = '최근 조회';
+    const wrap = document.createElement('div');
+    wrap.className = 'chips';
+    arr.forEach(k => {
+      const c = document.createElement('button');
+      c.type = 'button';
+      c.className = 'chip';
+      c.textContent = k;
+      c.addEventListener('click', () => {
+        qEl.value = k;
+        autoResize(qEl, 140);
+        clearBtn.classList.add('show');
+        renderResult(k, [], 'dry');
+      });
+      wrap.appendChild(c);
+    });
+    recentArea.appendChild(lbl);
+    recentArea.appendChild(wrap);
+  }
+
+  function renderNoData() {
+    lastResult = null;
+    resultArea.textContent = '';
+    const card = document.createElement('div');
+    card.className = 'card empty';
+    const t = document.createElement('div');
+    t.style.fontWeight = '700';
+    t.style.color = 'var(--text)';
+    t.style.fontSize = '16px';
+    t.textContent = '아직 올라온 일보가 없어요';
+    card.appendChild(t);
+    const d = document.createElement('div');
+    d.style.marginTop = '8px';
+    d.textContent = '위 [일보 엑셀 올리기] 버튼으로 P-PJT 자동화 운영 일보(.xlsx)를 넣어 주세요.';
+    card.appendChild(d);
+    const d2 = document.createElement('div');
+    d2.style.marginTop = '4px';
+    d2.style.fontSize = '12.5px';
+    d2.textContent = "'이력' 시트를 읽어 이 기기에 저장하니, 한 번만 넣으면 오프라인에서도 계속 써요.";
+    card.appendChild(d2);
+    resultArea.appendChild(card);
+    recentArea.textContent = '';
+  }
+
+  function updateSingle() {
+    autoResize(qEl, 140);
+    const raw = qEl.value;
+    clearBtn.classList.toggle('show', raw.length > 0);
+    if (!KEYS.length) {
+      renderNoData();
+      return;
+    }
+    if (!raw.trim()) {
+      resultArea.textContent = '';
+      const card = document.createElement('div');
+      card.className = 'card empty';
+      card.appendChild(document.createTextNode('호기명을 입력하거나 시리얼·모델명·기둥번호로 검색하세요.'));
+      card.appendChild(document.createElement('br'));
+      card.appendChild(document.createTextNode('예) 호기명-PM1 · 시리얼번호 · 모델명 · 기둥번호'));
+      resultArea.appendChild(card);
+      lastResult = null;
+      renderRecent();
+      return;
+    }
+    const lines = raw.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    const first = lines[0] || '';
+    const extra = lines.slice(1);
+    const res = searchLine(first);
+    if (res.mode === 'exact') renderResult(res.key, extra, 'dry');
+    else if (res.mode === 'list') renderList(res.keys, res.total);
+    else renderNotFound(first);
+    renderRecent();
+  }
+
+  qEl.addEventListener('input', updateSingle);
+  qEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); qEl.blur(); }
+  });
+  clearBtn.addEventListener('click', () => {
+    qEl.value = '';
+    updateSingle();
+    qEl.focus();
+  });
+
+  // ===== 일보 엑셀(.xlsx) 직접 올리기: SheetJS + styles.xml 글자색 + IndexedDB =====
+  const UPLOAD_DB = 'ppjt_lookup_db';
+  const UPLOAD_STORE = 'kv';
+  const UPLOAD_KEY = 'daily_upload_v1';
+
+  function idbOpen() {
+    return new Promise((res, rej) => {
+      if (typeof indexedDB === 'undefined') { rej(new Error('IndexedDB 없음')); return; }
+      const rq = indexedDB.open(UPLOAD_DB, 1);
+      rq.onupgradeneeded = () => { try { rq.result.createObjectStore(UPLOAD_STORE); } catch {} };
+      rq.onsuccess = () => res(rq.result);
+      rq.onerror = () => rej(rq.error || new Error('IndexedDB 열기 실패'));
+    });
+  }
+  function idbPut(key, val) {
+    return idbOpen().then(db => new Promise((res, rej) => {
+      const tx = db.transaction(UPLOAD_STORE, 'readwrite');
+      tx.objectStore(UPLOAD_STORE).put(val, key);
+      tx.oncomplete = () => { try { db.close(); } catch {} res(); };
+      tx.onerror = () => { try { db.close(); } catch {} rej(tx.error); };
+    }));
+  }
+  function idbGet(key) {
+    return idbOpen().then(db => new Promise((res, rej) => {
+      const tx = db.transaction(UPLOAD_STORE, 'readonly');
+      const rq = tx.objectStore(UPLOAD_STORE).get(key);
+      rq.onsuccess = () => { try { db.close(); } catch {} res(rq.result); };
+      rq.onerror = () => { try { db.close(); } catch {} rej(rq.error); };
+    }));
+  }
+  function idbDel(key) {
+    return idbOpen().then(db => new Promise((res, rej) => {
+      const tx = db.transaction(UPLOAD_STORE, 'readwrite');
+      tx.objectStore(UPLOAD_STORE).delete(key);
+      tx.oncomplete = () => { try { db.close(); } catch {} res(); };
+      tx.onerror = () => { try { db.close(); } catch {} rej(tx.error); };
+    }));
+  }
+
+  function u8ToText(u8) {
+    if (typeof TextDecoder !== 'undefined') {
+      try { return new TextDecoder('utf-8').decode(u8); } catch {}
+    }
+    let out = '';
+    let i = 0;
+    const n = u8.length;
+    const buf = [];
+    while (i < n) {
+      const b = u8[i++];
+      if (b < 0x80) buf.push(b);
+      else if (b >= 0xC0 && b < 0xE0 && i < n) { buf.push(((b & 0x1F) << 6) | (u8[i++] & 0x3F)); }
+      else if (b >= 0xE0 && b < 0xF0 && i + 1 < n) { const b2 = u8[i++], b3 = u8[i++]; buf.push(((b & 0x0F) << 12) | ((b2 & 0x3F) << 6) | (b3 & 0x3F)); }
+      else if (b >= 0xF0 && i + 2 < n) { const b2 = u8[i++], b3 = u8[i++], b4 = u8[i++]; let cp = ((b & 0x07) << 18) | ((b2 & 0x3F) << 12) | ((b3 & 0x3F) << 6) | (b4 & 0x3F); cp -= 0x10000; buf.push(0xD800 + (cp >> 10), 0xDC00 + (cp & 0x3FF)); }
+      else buf.push(0xFFFD);
+      if (buf.length >= 65536) { out += String.fromCharCode.apply(null, buf); buf.length = 0; }
+    }
+    if (buf.length) out += String.fromCharCode.apply(null, buf);
+    return out;
+  }
+
+  function findZipText(wb, path) {
+    const files = wb && wb.files;
+    if (!files) return null;
+    let f = files[path];
+    if (!f) {
+      const lower = path.toLowerCase();
+      const k = Object.keys(files).find(x => x.replace(/^\/+/, '').toLowerCase() === lower);
+      if (k) f = files[k];
+    }
+    if (!f) return null;
+    const c = f.content;
+    if (typeof c === 'string') return c;
+    if (c && typeof c.length === 'number') return u8ToText(c);
+    return null;
+  }
+
+  // xlsx 원본 XML에서 글자색(폰트 색)을 읽어 빨간 글씨 행을 찾는다.
+  // 빨간 글씨: FFFF0000 · 00FF0000 · FFEE0000 · FFC00000
+  // (SheetJS CE의 cellStyles는 셀 배경만 읽고 폰트 색은 읽지 않아 직접 파싱)
+  function buildRedRows(wb, sheetName) {
+    const styles = findZipText(wb, 'xl/styles.xml');
+    if (!styles) throw new Error('styles.xml 없음');
+    const fStart = styles.indexOf('<fonts');
+    const fEnd = styles.indexOf('</fonts>', fStart);
+    if (fStart < 0 || fEnd < 0) throw new Error('fonts 없음');
+    const fontsBlock = styles.slice(fStart, fEnd);
+    const fontRed = [];
+    const RED_SUFFIXES = ['FF0000', 'EE0000', 'C00000'];
+    let p = 0;
+    while (true) {
+      const a = fontsBlock.indexOf('<font', p);
+      if (a < 0) break;
+      const ch = fontsBlock.charAt(a + 5);
+      if (ch !== ' ' && ch !== '>' && ch !== '/') { p = a + 5; continue; }
+      const gt = fontsBlock.indexOf('>', a);
+      if (gt < 0) break;
+      if (fontsBlock.charAt(gt - 1) === '/') { fontRed.push(false); p = gt + 1; continue; }
+      const b = fontsBlock.indexOf('</font>', gt + 1);
+      if (b < 0) break;
+      const body = fontsBlock.slice(a, b);
+      let red = false;
+      const cm = body.match(/<color\b[^>]*>/);
+      if (cm) {
+        const rm = cm[0].match(/rgb\s*=\s*"([0-9A-Fa-f]+)"/);
+        if (rm) {
+          const rgb = rm[1].toUpperCase();
+          for (let i = 0; i < RED_SUFFIXES.length; i++) {
+            if (rgb.length >= 6 && rgb.slice(-6) === RED_SUFFIXES[i]) { red = true; break; }
+          }
+        }
+      }
+      fontRed.push(red);
+      p = b + 7;
+    }
+    const xStart = styles.indexOf('<cellXfs');
+    const xEnd = styles.indexOf('</cellXfs>', xStart);
+    if (xStart < 0 || xEnd < 0) throw new Error('cellXfs 없음');
+    const xfBlock = styles.slice(xStart, xEnd);
+    const xfRed = [];
+    p = 0;
+    while (true) {
+      const a = xfBlock.indexOf('<xf', p);
+      if (a < 0) break;
+      const ch = xfBlock.charAt(a + 3);
+      if (ch !== ' ' && ch !== '>' && ch !== '/') { p = a + 3; continue; }
+      const gt = xfBlock.indexOf('>', a);
+      if (gt < 0) break;
+      const tag = xfBlock.slice(a, gt + 1);
+      const fm = tag.match(/fontId\s*=\s*"(\d+)"/);
+      const fid = fm ? parseInt(fm[1], 10) : 0;
+      xfRed.push(!!fontRed[fid]);
+      if (tag.charAt(tag.length - 2) === '/') { p = gt + 1; continue; }
+      const b = xfBlock.indexOf('</xf>', gt + 1);
+      p = b < 0 ? gt + 1 : b + 5;
+    }
+    // 이력 시트의 XML 경로 찾기
+    const workbookXml = findZipText(wb, 'xl/workbook.xml') || '';
+    const relsXml = findZipText(wb, 'xl/_rels/workbook.xml.rels') || '';
+    let sheetPath = null;
+    try {
+      const sheets = workbookXml.match(/<sheet\b[^>]*>/g) || [];
+      let rid = null;
+      for (const tag of sheets) {
+        const nm = tag.match(/\bname="([^"]*)"/);
+        if (nm && nm[1] === sheetName) {
+          const rm = tag.match(/\br:id="([^"]*)"/);
+          if (rm) rid = rm[1];
+          break;
+        }
+      }
+      if (rid) {
+        const rels = relsXml.match(/<Relationship\b[^>]*>/g) || [];
+        for (const tag of rels) {
+          const im = tag.match(/\bId="([^"]*)"/);
+          if (im && im[1] === rid) {
+            const tm = tag.match(/\bTarget="([^"]*)"/);
+            if (tm) {
+              sheetPath = tm[1].charAt(0) === '/' ? tm[1].slice(1) : ('xl/' + tm[1]).replace(/\/\.\//g, '/');
+            }
+            break;
+          }
+        }
+      }
+    } catch {}
+    if (!sheetPath) sheetPath = 'xl/worksheets/sheet1.xml';
+    const sheetXml = findZipText(wb, sheetPath);
+    if (!sheetXml) throw new Error('시트 XML 없음');
+    const redRows = new Set();
+    const len = sheetXml.length;
+    let rows = 0;
+    let pos = 0;
+    while (pos < len) {
+      const a = sheetXml.indexOf('<row', pos);
+      if (a < 0) break;
+      const ch = sheetXml.charAt(a + 4);
+      if (ch !== ' ' && ch !== '>') { pos = a + 4; continue; }
+      const gt = sheetXml.indexOf('>', a);
+      if (gt < 0) break;
+      const open = sheetXml.slice(a, gt + 1);
+      if (open.charAt(open.length - 2) === '/') { pos = gt + 1; continue; }
+      const end = sheetXml.indexOf('</row>', gt + 1);
+      if (end < 0) break;
+      const rm = open.match(/\br="(\d+)"/);
+      if (rm) {
+        rows++;
+        const rowNum = parseInt(rm[1], 10);
+        let redCells = 0;
+        let cellCount = 0;
+        let cp = gt + 1;
+        while (cp < end) {
+          const ca = sheetXml.indexOf('<c', cp);
+          if (ca < 0 || ca >= end) break;
+          const cg = sheetXml.indexOf('>', ca);
+          if (cg < 0 || cg > end) break;
+          const tag = sheetXml.slice(ca, cg + 1);
+          const sM = tag.match(/\bs="(\d+)"/);
+          const sidx = sM ? parseInt(sM[1], 10) : 0;
+          cellCount++;
+          if (xfRed[sidx]) redCells++;
+          cp = cg + 1;
+        }
+        // 한 행에서 빨간 글씨 셀이 20개 이상이거나 과반이면 '빨간 글씨 이력' 행으로 본다.
+        const nonRed = cellCount - redCells;
+        if (redCells >= 20 || (redCells > 0 && redCells >= nonRed)) redRows.add(rowNum);
+      }
+      pos = end + 6;
+    }
+    return { redRows: redRows, rows: rows, fontCount: fontRed.length, xfCount: xfRed.length };
+  }
+
+  function parsePpjtXlsx(buf, fileName) {
+    if (typeof XLSX_LIB === 'undefined' || !XLSX_LIB) throw new Error('xlsx.full.min.js가 로드되지 않았어요');
+    const u8 = new Uint8Array(buf);
+    const wb = XLSX_LIB.read(u8, { type: 'array', cellStyles: true, bookFiles: true, dense: true });
+    const names = wb.SheetNames || [];
+    const sheetName = names.indexOf('이력') >= 0 ? '이력' : names[0];
+    const ws = sheetName ? wb.Sheets[sheetName] : null;
+    if (!ws || !ws['!ref']) throw new Error('이력 시트를 찾지 못했어요');
+    let redInfo = null;
+    try { redInfo = buildRedRows(wb, sheetName); } catch (e) { redInfo = null; }
+    const styleOk = !!(redInfo && redInfo.rows > 0);
+    const redRows = styleOk ? redInfo.redRows : null;
+
+    const range = XLSX_LIB.utils.decode_range(ws['!ref']);
+    const data = ws['!data']; // dense 모드: data[r][c]
+    function cellAt(r, c) {
+      if (!data) return null;
+      const row = data[r];
+      return row ? row[c] : null;
+    }
+    function textAt(r, c) {
+      const cell = cellAt(r, c);
+      if (!cell) return '';
+      const v = cell.v;
+      if (v == null) return '';
+      if (typeof v === 'number') return String(v);
+      return String(v).replace(/\u00a0/g, ' ').replace(/[\r\n]+/g, ' ').trim();
+    }
+    // 헤더 행 찾기 ('설비ID' 가 있는 행)
+    let hr = -1;
+    const maxScanR = Math.min(range.e.r, range.s.r + 8);
+    const maxScanC = Math.min(range.e.c, range.s.c + 60);
+    for (let r = range.s.r; r <= maxScanR && hr < 0; r++) {
+      for (let c = range.s.c; c <= maxScanC; c++) {
+        const cell = cellAt(r, c);
+        if (cell && cell.v != null && String(cell.v).replace(/\s+/g, '').toUpperCase() === '설비ID') { hr = r; break; }
+      }
+    }
+    if (hr < 0) throw new Error("'설비ID' 헤더를 찾지 못했어요");
+    const H = {};
+    for (let c = range.s.c; c <= range.e.c; c++) {
+      const cell = cellAt(hr, c);
+      if (!cell || cell.v == null) continue;
+      const k = String(cell.v).replace(/\s+/g, '').toUpperCase();
+      if (H[k] === undefined) H[k] = c;
+    }
+    function colOf(namesList, fallback) {
+      for (const n of namesList) {
+        const k = n.replace(/\s+/g, '').toUpperCase();
+        if (H[k] !== undefined) return H[k];
+      }
+      return fallback;
+    }
+    const C = {
+      danji: colOf(['단지'], 0),
+      line: colOf(['라인(F/D)', '라인'], 1),
+      floor: colOf(['층수(F)', '층수'], 2),
+      pillar: colOf(['기둥번호'], 3),
+      bay: colOf(['BAY'], 4),
+      proc: colOf(['공정'], 5),
+      pcs: colOf(['세부공정(PCS)'], 6),
+      tmaker: colOf(['TOOL MAKER'], 8),
+      tmodel: colOf(['TOOL MODEL'], 9),
+      sid: colOf(['설비ID'], 10),
+      ch: colOf(['C/H'], 11),
+      pt: colOf(['TYPE'], 13),
+      hn2: colOf(['HOTN2(ERM) MAKER', 'HOTN2 MAKER', 'HOTN2MAKER'], 17),
+      gv: colOf(['G/V MAKER'], 18),
+      sc: colOf(['S/C MAKER'], 20),
+      hj: colOf(['H/J MAKER'], 22),
+      model: colOf(['MODEL'], 23),
+      serial: colOf(['SERIAL-NO', 'SERIAL NO'], 25),
+      setup: colOf(['SET-UP일 (납품일)', 'SET-UP일(납품일)'], 26),
+      turn: colOf(['TURN-ON', 'TURN ON'], 27),
+      mtbf: colOf(['MTBF'], 28)
+    };
+
+    const date1904 = !!(wb.Workbook && wb.Workbook.WBProps && wb.Workbook.WBProps.date1904);
+    function dateAt(r, c) {
+      const cell = cellAt(r, c);
+      if (!cell || cell.v == null) return '-';
+      const v = cell.v;
+      if (cell.t === 'd' && v instanceof Date && !isNaN(v)) {
+        return `${v.getFullYear()}-${pad2(v.getMonth() + 1)}-${pad2(v.getDate())}`;
+      }
+      if (typeof v === 'number') {
+        if (v > 1 && v < 100000 && XLSX_LIB.SSF && XLSX_LIB.SSF.parse_date_code) {
+          try {
+            const dc = XLSX_LIB.SSF.parse_date_code(date1904 ? v + 1462 : v);
+            if (dc && dc.y) return `${dc.y}-${pad2(dc.m)}-${pad2(dc.d)}`;
+          } catch {}
+        }
+        return String(v);
+      }
+      const s = String(v).replace(/\u00a0/g, ' ').trim();
+      if (!s || s.toUpperCase() === 'NA' || s.toUpperCase() === 'N/A') return '-';
+      let m = s.match(/^(\d{4})[-./](\d{1,2})[-./](\d{1,2})/);
+      if (m) return `${m[1]}-${pad2(parseInt(m[2], 10))}-${pad2(parseInt(m[3], 10))}`;
+      m = s.match(/^(\d{2})[-./](\d{1,2})[-./](\d{1,2})/);
+      if (m) return `20${m[1]}-${pad2(parseInt(m[2], 10))}-${pad2(parseInt(m[3], 10))}`;
+      return s;
+    }
+    function orDash(s) {
+      s = String(s == null ? '' : s).trim();
+      return s || '-';
+    }
+    function normNa(s) {
+      s = String(s == null ? '' : s).trim();
+      if (!s) return 'N/A';
+      const u = s.toUpperCase();
+      if (u === 'NA' || u === 'N/A') return 'N/A';
+      return s;
+    }
+    function pillarField(pil, bay) {
+      pil = String(pil == null ? '' : pil).trim();
+      bay = String(bay == null ? '' : bay).trim();
+      if (pil && bay && pil !== bay) return '기둥 ' + pil + ' · BAY ' + bay;
+      if (pil) return pil;
+      if (bay) return 'BAY ' + bay;
+      return '-';
+    }
+    function turnSerial(cell) {
+      if (!cell || cell.v == null) return -Infinity;
+      const v = cell.v;
+      if (typeof v === 'number') return v;
+      if (cell.t === 'd' && v instanceof Date && !isNaN(v)) return v.getTime() / 86400000 + 25569;
+      const t = Date.parse(String(v));
+      return isNaN(t) ? -Infinity : t / 86400000 + 25569;
+    }
+
+    const groups = new Map();
+    let totalRows = 0, redCount = 0, generalCount = 0, maxD = 0;
+    const generalTypes = {}, redTypes = {};
+    for (let r = hr + 1; r <= range.e.r; r++) {
+      const sid = textAt(r, C.sid);
+      if (!sid) continue;
+      totalRows++;
+      const ch = textAt(r, C.ch);
+      const display = ch ? `${sid}-${ch}` : sid;
+      const nkey = display.toUpperCase();
+      const isRed = redRows ? redRows.has(r + 1) : false;
+      if (isRed) redCount++; else generalCount++;
+      const typRaw = textAt(r, C.pt).toUpperCase();
+      const type = (typRaw === 'DRY' || typRaw === 'BOOSTER' || typRaw === 'ON-TOOL') ? typRaw : typRaw;
+      if (isRed) redTypes[type || '(기타)'] = (redTypes[type || '(기타)'] || 0) + 1;
+      else generalTypes[type || '(기타)'] = (generalTypes[type || '(기타)'] || 0) + 1;
+
+      const line2 = [
+        orDash(textAt(r, C.danji)),
+        orDash(textAt(r, C.line)),
+        orDash(textAt(r, C.floor)),
+        pillarField(textAt(r, C.pillar), textAt(r, C.bay)),
+        orDash(textAt(r, C.proc)),
+        orDash(textAt(r, C.pcs)),
+        orDash(textAt(r, C.tmaker)),
+        orDash(textAt(r, C.tmodel))
+      ].join(' / ');
+      const line3 = `${orDash(textAt(r, C.model))} / ${orDash(textAt(r, C.serial))}`;
+      const hn2 = textAt(r, C.hn2);
+      const hn2u = hn2.toUpperCase();
+      const line4 = (!hn2 || hn2u === 'NA' || hn2u === 'N/A' || hn2u === '0') ? 'HN2 미사용' : ('HN2 ' + hn2);
+      const line5 = `S/C ${normNa(textAt(r, C.sc))} / G/V ${normNa(textAt(r, C.gv))} / H/J ${normNa(textAt(r, C.hj))}`;
+      const tail = `셋업 ${dateAt(r, C.setup)}\n턴온 ${dateAt(r, C.turn)}\n가동 ${orDash(textAt(r, C.mtbf))}`;
+      const tcell = cellAt(r, C.turn);
+      const tser = turnSerial(tcell);
+      if (tser > maxD) maxD = tser;
+
+      let g = groups.get(nkey);
+      if (!g) { g = { display: display, rows: [] }; groups.set(nkey, g); }
+      g.rows.push({ rec: [display, line2, line3, line4, line5, tail], red: isRed, type: type, turn: tser, r: r });
+    }
+
+    function latest(rows) {
+      let best = rows[0];
+      for (let i = 1; i < rows.length; i++) {
+        const x = rows[i];
+        if (x.turn > best.turn || (x.turn === best.turn && x.r > best.r)) best = x;
+      }
+      return best;
+    }
+    function recOf(entry) {
+      const rec = entry.rec.slice();
+      rec[6] = entry.type || '';
+      if (entry.red) rec[7] = 1;
+      return rec;
+    }
+
+    const items = {};
+    const booster = {};
+    let redOnlyKeys = 0, toggleKeys = 0, toggleWhiteKeys = 0, toggleRedKeys = 0;
+    const displayActive = {}, displayRed = {};
+    groups.forEach(g => {
+      const whites = g.rows.filter(x => !x.red);
+      const pool = whites.length ? whites : g.rows;
+      if (!whites.length) redOnlyKeys++;
+      const dry = pool.filter(x => x.type === 'DRY');
+      const boost = pool.filter(x => x.type === 'BOOSTER');
+      const other = pool.filter(x => x.type !== 'DRY' && x.type !== 'BOOSTER');
+      let primary;
+      if (dry.length) primary = latest(dry);
+      else if (other.length) primary = latest(other);
+      else primary = latest(boost);
+      items[g.display] = recOf(primary);
+      const tkey = primary.type || '(기타)';
+      if (whites.length) displayActive[tkey] = (displayActive[tkey] || 0) + 1;
+      else displayRed[tkey] = (displayRed[tkey] || 0) + 1;
+      if (dry.length && boost.length) {
+        booster[g.display] = recOf(latest(boost));
+        toggleKeys++;
+        if (whites.length) toggleWhiteKeys++; else toggleRedKeys++;
+      }
+    });
+
+    let updated = '';
+    const fmName = String(fileName || '');
+    let m = fmName.match(/(?:^|[^\d])(20\d{2})[-._]?(\d{2})[-._]?(\d{2})(?:[^\d]|$)/);
+    if (m) updated = `${m[1]}-${m[2]}-${m[3]}`;
+    if (!updated) {
+      m = fmName.match(/(?:^|[^\d])(\d{2})(\d{2})(\d{2})(?:[^\d]|$)/);
+      if (m) updated = `20${m[1]}-${m[2]}-${m[3]}`;
+    }
+    if (!updated && maxD > 0 && XLSX_LIB.SSF && XLSX_LIB.SSF.parse_date_code) {
+      try {
+        const dc = XLSX_LIB.SSF.parse_date_code(maxD);
+        if (dc && dc.y) updated = `${dc.y}-${pad2(dc.m)}-${pad2(dc.d)}`;
+      } catch {}
+    }
+    const totalKeys = Object.keys(items).length;
+    const stats = {
+      rows: totalRows,
+      general: generalCount,
+      red: redCount,
+      keys: totalKeys,
+      activeKeys: totalKeys - redOnlyKeys,
+      redOnlyKeys: redOnlyKeys,
+      toggleKeys: toggleKeys,
+      toggleWhiteKeys: toggleWhiteKeys,
+      toggleRedKeys: toggleRedKeys,
+      dry: generalTypes['DRY'] || 0,
+      ontool: generalTypes['ON-TOOL'] || 0,
+      booster: generalTypes['BOOSTER'] || 0,
+      etc: generalTypes['(기타)'] || 0,
+      displayActive: displayActive,
+      displayRed: displayRed
+    };
+    return { updated: updated, styleOk: styleOk, items: items, booster: booster, stats: stats, redRows: redCount };
+  }
+
+  if (xlsxFile) {
+    xlsxFile.addEventListener('change', () => {
+      const f = xlsxFile.files && xlsxFile.files[0];
+      if (!f) return;
+      if (!/\.(xlsx|xlsm|xls)$/i.test(f.name)) {
+        showUploadMessage('엑셀 파일(.xlsx/.xls)을 골라 주세요.', true);
+        xlsxFile.value = '';
+        return;
+      }
+      showUploadMessage(`엑셀 읽는 중… ${f.name}`, false);
+      const reader = new FileReader();
+      reader.onerror = () => showUploadMessage('파일을 읽지 못했어요.', true);
+      reader.onload = () => {
+        setTimeout(() => {
+          try {
+            const parsed = parsePpjtXlsx(reader.result, f.name);
+            if (!parsed.items || !Object.keys(parsed.items).length) throw new Error('이력 시트에서 설비를 찾지 못했어요');
+            const meta = {
+              fileName: f.name, uploadedAt: Date.now(), updated: parsed.updated,
+              styleOk: parsed.styleOk, persistFailed: false
+            };
+            setData({ updated: parsed.updated, source: f.name, stats: parsed.stats, items: parsed.items, booster: parsed.booster }, meta);
+            idbPut(UPLOAD_KEY, {
+              version: 1, fileName: f.name, uploadedAt: meta.uploadedAt, updated: parsed.updated,
+              styleOk: parsed.styleOk, stats: parsed.stats, items: parsed.items, booster: parsed.booster
+            }).then(() => {}, () => {
+              meta.persistFailed = true;
+              renderMeta();
+            });
+          } catch (err) {
+            showUploadMessage('엑셀 파싱 실패: ' + (err && err.message ? err.message : err), true);
+          }
+        }, 30);
+      };
+      reader.readAsArrayBuffer(f);
+      xlsxFile.value = '';
+    });
+  }
+
+  function restoreStoredUpload() {
+    try {
+      idbGet(UPLOAD_KEY).then(rec => {
+        if (rec && rec.items && Object.keys(rec.items).length) {
+          setData({ updated: rec.updated || '', source: rec.fileName || '', stats: rec.stats || null, items: rec.items, booster: rec.booster || {} }, {
+            fileName: rec.fileName || '', uploadedAt: rec.uploadedAt || 0, updated: rec.updated || '',
+            styleOk: rec.styleOk !== false, persistFailed: false
+          });
+        }
+      }, () => {});
+    } catch {}
+  }
+
+  rebuildIndex();
+  renderMeta();
+  updateSingle();
+  restoreStoredUpload();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+{
+  "appId": "com.kktech.ppjtlookup",
+  "appName": "평택 설비 호기 조회",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "android": {
+    "allowMixedContent": false
+  }
+}
