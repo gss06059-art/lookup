@@ -818,6 +818,9 @@
     uploadMeta = meta || null;
     renderMeta();
     updateSingle();
+    // 일보가 바뀌면(업로드·되돌리기) 이전 일보로 만든 인폼 결과는 지운다
+    if (informResultEl) informResultEl.textContent = '';
+    informLastKind = null;
   }
 
   function autoResize(el, maxH) {
