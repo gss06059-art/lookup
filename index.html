@@ -350,6 +350,18 @@
     text-decoration: underline;
     text-underline-offset: 2px;
   }
+  .visit-badge {
+    display: inline-block;
+    line-height: 0;
+    margin-top: 5px;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .visit-badge img {
+    display: inline-block;
+    height: 18px;
+    width: auto;
+    vertical-align: middle;
+  }
 </style>
 </head>
 <body>
@@ -375,7 +387,10 @@
   <div id="recentArea"></div>
 
   <div class="hint" style="padding:0 2px;">평택 P-PJT 전용 · 일반 글씨 기준(빨간 글씨는 일반 기록이 없을 때만 표시) · DRY 우선, BOOSTER가 함께 있으면 전환 가능</div>
-  <footer class="license-note">Excel parsing by <a href="https://sheetjs.com/" target="_blank" rel="noopener">SheetJS</a> (Apache-2.0) · <a href="./THIRD_PARTY_LICENSES.txt" target="_blank" rel="noopener">라이선스 고지</a></footer>
+  <footer class="license-note">
+    <div>Excel parsing by <a href="https://sheetjs.com/" target="_blank" rel="noopener">SheetJS</a> (Apache-2.0) · <a href="./THIRD_PARTY_LICENSES.txt" target="_blank" rel="noopener">라이선스 고지</a></div>
+    <a class="visit-badge" href="https://hits.sh/gss06059-art.github.io/lookup/" target="_blank" rel="noopener" aria-label="오늘 방문자 수 통계 (hits.sh)"><img src="https://hits.sh/gss06059-art.github.io/lookup.svg?view=today-total&amp;style=flat-square&amp;label=Today&amp;color=3182f6&amp;labelColor=555555" alt="Today 방문자 수" height="18" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'"></a>
+  </footer>
 </div>
 
 <script src="data.js"></script>
