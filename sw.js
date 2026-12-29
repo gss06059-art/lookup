@@ -1,7 +1,7 @@
 /* 평택 설비 호기 조회 PWA 서비스워커 — 앱 셸 오프라인 캐시 (network-first)
    사내 데이터는 여기에 저장하지 않습니다. (엑셀 업로드 데이터는 기기 IndexedDB에만 저장)
    정적 파일을 바꾸면 CACHE_VERSION 을 올려 주세요. */
-const CACHE_VERSION = 'ppjt-lookup-v10';
+const CACHE_VERSION = 'ppjt-lookup-v11';
 const CACHE_PREFIX = 'ppjt-lookup-';
 // 같은 origin 아래 함께 배포된 기흥·화성 PWA(/lookup/hs/)의 scope — 이 서비스워커가 건드리지 않음
 const NESTED_HS_PATH = './hs/';

@@ -544,7 +544,7 @@
   <section class="panel" id="panelInform">
     <div class="card search-box">
       <div class="inform-field">
-        <label class="inform-label" for="informSwing">오늘 스윙자</label>
+        <label class="inform-label" for="informSwing">작업자</label>
         <input type="text" id="informSwing" class="inform-input" placeholder="예: 홍길동 김철수" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
       </div>
       <textarea id="informInput" class="batch-input" placeholder="카톡 인폼을 그대로 붙여 넣으세요.&#10;예) 트랩교체 방치압 측정&#10;예) P1-A&#10;예) 홍길동님.12345&#10;예) 17:30" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
@@ -2707,17 +2707,42 @@
   function isStampLine(s) {
     return /^\d{2,4}[-./]\d{1,2}[-./]\d{1,2}\s+\d{1,2}:\d{2}(?::\d{2})?$/.test(s);
   }
-  // '홍길동님.12345' · '홍길동123456' · '김철수 01234' → { name, no }
+  // 한 줄에서 시각 + 나머지 텍스트 추출
+  // '17:30' → { time: '17:30-18:30', rest: '' } · '14:30 방치압 요청' → { time: '14:30-15:30', rest: '방치압 요청' }
+  // '방치압 요청 14:30' · '14:30-15:30 트랩교체' · '14시 방치압' 모두 지원
+  function extractTimeFromLine(raw) {
+    const s = String(raw == null ? '' : raw).replace(/\u00a0/g, ' ').trim();
+    if (!s) return null;
+    const whole = parseClockLine(s);
+    if (whole) return { time: whole, rest: '' };
+    const m = /(\d{1,2}:\d{2}(?:\s*[-~–—]\s*\d{1,2}:\d{2})?)|(\d{1,2}\s*시(?:\s*\d{1,2}\s*분)?(?:\s*[-~–—]\s*\d{1,2}\s*시(?:\s*\d{1,2}\s*분)?)?)/.exec(s);
+    if (!m) return null;
+    const time = parseClockLine(m[0]);
+    if (!time) return null;
+    let rest = (s.slice(0, m.index) + ' ' + s.slice(m.index + m[0].length)).replace(/\s+/g, ' ').trim();
+    rest = rest.replace(/^\d{1,2}\s*일\s*/, '').replace(/^[\s\-–—~.,:;/]+|[\s\-–—~.,:;/]+$/g, '').trim();
+    return { time: time, rest: rest };
+  }
+  // '홍길동님.12345' · '홍길동123456' · '김철수 01234' · '03074 홍길동님' · '03074.홍길동' · '03074 홍길동' → { name, no }
   function parseAssigneeLine(line) {
     const raw = String(line == null ? '' : line).replace(/\u00a0/g, ' ').trim();
-    if (!raw || /^\d/.test(raw) || /\d{1,2}:\d{2}/.test(raw)) return null;
+    if (!raw) return null;
+    if (/\d{1,2}:\d{2}/.test(raw) || /\d{1,2}\s*시/.test(raw)) return null;                       // 시각 줄 제외
+    if (/^\d{2,4}[-./]\d{1,2}[-./]\d{1,2}/.test(raw) || /^\d{1,2}\s*일/.test(raw)) return null;  // 날짜 줄 제외
+    if (/(작업|변경|요청|정기|가동전|인화|기술팀|무정지|미정|트랩교체|참관)/.test(raw)) return null; // 작업/변경/인화 키워드 줄 제외
     const s = raw.replace(/님/g, ' ').replace(/\s+/g, ' ').trim();
-    const m = /^([^\d]{1,20}?)[\s.,/_\-#:]*(\d{4,6})$/.exec(s);
-    if (!m) return null;
-    const name = m[1].replace(/[\s.,/_\-:#]+/g, ' ').trim();
+    let name = '', no = '';
+    let m = /^([^\d]{1,20}?)[\s.,/_\-#:]*(\d{4,6})$/.exec(s);      // 이름 + 사번
+    if (m) {
+      name = m[1]; no = m[2];
+    } else {
+      m = /^(\d{4,6})[\s.,/_\-#:]*([^\d]{1,20})$/.exec(s);        // 사번 + 이름 (예: 03074 홍길동님)
+      if (!m) return null;
+      no = m[1]; name = m[2];
+    }
+    name = name.replace(/[\s.,/_\-:#]+/g, ' ').trim();
     if (!name || !/[가-힣]/.test(name)) return null;
-    if (/(작업|변경|요청|정기|가동전|인화|기술팀|무정지|미정|트랩교체|참관)/.test(name)) return null;
-    return { name: name, no: m[2] };
+    return { name: name, no: no };
   }
 
   // 인폼의 호기 표기 → 시트 호기 키 (화살표 뒤 새 ID · '-1'→PM1 폴백 포함)
@@ -2858,6 +2883,9 @@
     const out = s.replace(/\s*측정\s*$/, '').trim();
     return out || s;
   }
+  function isTrapWorkKeyword(s) {
+    return /(방치압|트랩|교체|점검|요청|측정|펌프|정비|수리|청소|조치|턴온|셋업|PM)/i.test(String(s == null ? '' : s));
+  }
   function parseTrapEntries(text) {
     const entries = [];
     const blocks = splitInformBlocks(text);
@@ -2869,8 +2897,13 @@
         if (/^[ㅡ\-_=*\s]+$/.test(raw)) return { kind: 'ignore' };
         if (isStampLine(raw)) return { kind: 'ignore' };
         if (/^PC(?:\s|[-_#:]|\d|$)/i.test(raw)) return { kind: 'ignore' };
-        const tm = parseClockLine(raw);
-        if (tm) return { kind: 'time', value: tm };
+        const tt = extractTimeFromLine(raw);
+        if (tt) {
+          if (!tt.rest) return { kind: 'time', value: tt.time };
+          const eqT = extractEquipCandidate(tt.rest);
+          if (eqT) return { kind: 'equip', value: eqT, time: tt.time };
+          return { kind: 'time', value: tt.time, rest: tt.rest };
+        }
         const eq = extractEquipCandidate(raw);
         if (eq) return { kind: 'equip', value: eq };
         const p = parseAssigneeLine(raw);
@@ -2885,27 +2918,40 @@
       }
       for (let j = 0; j < eqIdx.length; j++) {
         const e = eqIdx[j];
+        const prevE = j > 0 ? eqIdx[j - 1] : -1;
         let workLine = '';
-        for (let p = e - 1; p >= 0; p--) {
-          const k = cls[p].kind;
-          if (k === 'blank') continue;
-          if (k === 'other') workLine = lines[p];
-          break;
+        // 1) 호기 줄 위쪽에서 작업명 탐색 (시간 혼합 줄의 텍스트 포함 · 시간/담당자 줄은 건너뜀)
+        for (let p = e - 1; p > prevE; p--) {
+          const c = cls[p];
+          if (c.kind === 'blank' || c.kind === 'ignore') continue;
+          if (c.kind === 'other') { workLine = lines[p]; break; }
+          if (c.kind === 'time' && c.rest) { workLine = c.rest; break; }
         }
         let end = lines.length;
         if (j + 1 < eqIdx.length) {
           const ne = eqIdx[j + 1];
           let nw = ne;
           for (let p = ne - 1; p > e; p--) {
-            if (cls[p].kind === 'other') { nw = p; break; }
+            if (cls[p].kind === 'other' || (cls[p].kind === 'time' && cls[p].rest)) { nw = p; break; }
           }
           end = nw;
         }
-        let assignee = null, time = '';
+        let assignee = null, time = cls[e].time || '';
+        let mixedKw = '', mixedRest = '', kwOther = '', firstOther = '';
         for (let i = e + 1; i < end; i++) {
-          if (cls[i].kind === 'assignee' && !assignee) assignee = cls[i].value;
-          else if (cls[i].kind === 'time' && !time) time = cls[i].value;
+          const c = cls[i];
+          if (c.kind === 'assignee' && !assignee) assignee = c.value;
+          else if (c.kind === 'time' && !time) time = c.value;
+          if (c.kind === 'time' && c.rest) {
+            if (!mixedRest) mixedRest = c.rest;
+            if (!mixedKw && isTrapWorkKeyword(c.rest)) mixedKw = c.rest;
+          } else if (c.kind === 'other') {
+            if (!firstOther) firstOther = lines[i];
+            if (!kwOther && isTrapWorkKeyword(lines[i])) kwOther = lines[i];
+          }
         }
+        // 2) 위쪽에 없으면 아래쪽(다음 호기 전까지): 시간 혼합 줄 텍스트 → 작업 키워드 줄 → 첫 메모 줄
+        if (!workLine) workLine = mixedKw || kwOther || mixedRest || firstOther;
         entries.push({ work: workLine, equipLine: lines[e], equip: cls[e].value, assignee: assignee, time: time });
       }
     }
@@ -2914,7 +2960,7 @@
   function buildTrapText(entry, swing) {
     const rec = ITEMS[entry.equip.key];
     const lp = locPartsOf(rec);
-    const locLine = joinLoc([lp.line, floorShort(lp.floor), lp.pillar, lp.maker, lp.tmodel, lp.proc, pcsCompact(lp.pcs)]);
+    const locLine = joinLoc([lp.line, floorShort(lp.floor), pillarFirst(lp.pillar), lp.maker, lp.tmodel, lp.proc, pcsCompact(lp.pcs)]);
     const tp = tailPartsOf(rec);
     const work = cleanWorkName(entry.work);
     const who = entry.assignee ? (entry.assignee.name + ' ' + entry.assignee.no) : '';
