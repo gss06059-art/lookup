@@ -2711,7 +2711,10 @@
   // '17:30' → { time: '17:30-18:30', rest: '' } · '14:30 방치압 요청' → { time: '14:30-15:30', rest: '방치압 요청' }
   // '방치압 요청 14:30' · '14:30-15:30 트랩교체' · '14시 방치압' · '14시30' 모두 지원
   function extractTimeFromLine(raw) {
-    const s = String(raw == null ? '' : raw).replace(/\u00a0/g, ' ').trim();
+    let s = String(raw == null ? '' : raw).replace(/\u00a0/g, ' ').trim();
+    if (!s) return null;
+    // v14: 날짜 접두어 제거 — '29일09시50 일정변경' → '09시50 일정변경' · '12/14 17:00' → '17:00'
+    s = s.replace(/^\d{1,2}\s*일\s*/, '').replace(/^\d{1,2}\s*\/\s*\d{1,2}\s*/, '').trim();
     if (!s) return null;
     const whole = parseClockLine(s);
     if (whole) return { time: whole, rest: '' };
@@ -2720,7 +2723,7 @@
     const time = parseClockLine(m[0]);
     if (!time) return null;
     let rest = (s.slice(0, m.index) + ' ' + s.slice(m.index + m[0].length)).replace(/\s+/g, ' ').trim();
-    rest = rest.replace(/^\d{1,2}\s*일\s*/, '').replace(/^[\s\-–—~.,:;/]+|[\s\-–—~.,:;/]+$/g, '').trim();
+    rest = rest.replace(/^\d{1,2}\s*일\s*/, '').replace(/^\d{1,2}\s*\/\s*\d{1,2}\s*/, '').replace(/^[\s\-–—~.,:;/]+|[\s\-–—~.,:;/]+$/g, '').trim();
     return { time: time, rest: rest };
   }
   // '홍길동님.12345' · '홍길동123456' · '김철수 01234' · '03074 홍길동님' · '03074.홍길동' · '03074 홍길동' → { name, no }
@@ -2791,12 +2794,12 @@
   function extractEquipCandidate(line) {
     const raw = String(line == null ? '' : line).replace(/\u00a0/g, ' ').trim();
     if (!raw) return null;
-    const s = raw.replace(/^\s*\d+\s*[.)]\s*/, '').trim();
+    const s = raw.replace(/^\s*\d+\s*[.)]\s*/, '').replace(/^\.+\s*/, '').trim();
     let k = resolveInformKey(s);
     if (k) return { key: k, text: s };
     const toks = s.split(/\s+/).filter(Boolean);
     for (let i = 0; i < toks.length; i++) {
-      const t = toks[i].replace(/[,;()\[\]]+$/g, '');
+      const t = toks[i].replace(/^\.+/, '').replace(/[,;()\[\]]+$/g, '');
       if (/^[A-Za-z0-9][A-Za-z0-9_\-/.,]*$/.test(t)) {
         k = resolveInformKey(t);
         if (k) return { key: k, text: t };
@@ -3021,8 +3024,9 @@
     for (let i = 0; i < lines.length; i++) {
       const raw = lines[i];
       if (isStampLine(raw)) continue;
-      const tm = parseClockLine(raw);
-      if (tm) { time = tm; continue; }
+      // v14: 같은 줄에 날짜·텍스트가 있어도 시간을 뽑는다 — '29일09시50 일정변경' → 09:50-10:50 · '12/14 17:00' → 17:00-18:00
+      const tt = extractTimeFromLine(raw);
+      if (tt) { time = tt.time; continue; }
       const p = parseAssigneeLine(raw);
       if (p) { assignee = p; continue; }
       if (isPmWorkerLine(raw)) worker = String(raw).trim();
@@ -3037,13 +3041,17 @@
   function buildPmText(job, swing) {
     const key = job.equip.key;
     const rec = ITEMS[key];
-    let fin = job.blocks[0];
+    // v14: 변경/요청 블록이 여러 개면 가장 마지막 변경 블록 우선 — 그 블록에 시간이 없으면 앞 블록들 중 가장 마지막으로 찾은 시간으로 폴백
+    let finIdx = 0;
     for (let bi = 1; bi < job.blocks.length; bi++) {
-      if (job.blocks[bi].some(function(l) { return /(변경|요청)/.test(l); })) fin = job.blocks[bi];
+      if (job.blocks[bi].some(function(l) { return /(변경|요청)/.test(l); })) finIdx = bi;
     }
-    const base = extractPmFields(job.blocks[0]);
-    const f = extractPmFields(fin);
-    const time = f.time || base.time || '-';
+    let time = '';
+    for (let bi = finIdx; bi >= 0; bi--) {
+      const f = extractPmFields(job.blocks[bi]);
+      if (f.time) { time = f.time; break; }
+    }
+    if (!time) time = '-';
     const worker = swing || '';
     const lp = locPartsOf(rec);
     const locLine = joinLoc([lp.line, pillarFirst(lp.pillar), lp.maker, lp.tmodel, lp.proc, pcsCompact(lp.pcs)]);
