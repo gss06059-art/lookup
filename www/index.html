@@ -338,6 +338,18 @@
     white-space: nowrap;
     border: 0;
   }
+  .license-note {
+    text-align: center;
+    font-size: 11px;
+    color: var(--faint);
+    padding: 2px 0 4px;
+    line-height: 1.5;
+  }
+  .license-note a {
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
 </style>
 </head>
 <body>
@@ -363,6 +375,7 @@
   <div id="recentArea"></div>
 
   <div class="hint" style="padding:0 2px;">평택 P-PJT 전용 · 일반 글씨 기준(빨간 글씨는 일반 기록이 없을 때만 표시) · DRY 우선, BOOSTER가 함께 있으면 전환 가능</div>
+  <footer class="license-note">Excel parsing by <a href="https://sheetjs.com/" target="_blank" rel="noopener">SheetJS</a> (Apache-2.0) · <a href="./THIRD_PARTY_LICENSES.txt" target="_blank" rel="noopener">라이선스 고지</a></footer>
 </div>
 
 <script src="data.js"></script>
