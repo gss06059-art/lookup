@@ -636,8 +636,12 @@
     return rec[6] || (isBooster ? 'BOOSTER' : '');
   }
   function isRedRec(rec) { return rec[7] === 1 || rec[7] === true; }
+  // 웹(GitHub Pages) 버전은 H/J를 표시하지 않음 — 이전 버전 IndexedDB에 저장된 기록에서도 H/J 꼬리를 잘라냄
+  function stripHj(s) {
+    return String(s == null ? '' : s).replace(/\s*\/\s*H\/J(?:\s.*)?$/, '');
+  }
   function formatRec(rec, extra) {
-    const base = [rec[0], rec[1], rec[2], rec[3], rec[4], rec[5]].join('\n');
+    const base = [rec[0], rec[1], rec[2], rec[3], stripHj(rec[4]), rec[5]].join('\n');
     return (extra && extra.length) ? base + '\n' + extra.join('\n') : base;
   }
   function badgeEl(rec, isBooster) {
@@ -1159,7 +1163,6 @@
       hn2: colOf(['HOTN2(ERM) MAKER', 'HOTN2 MAKER', 'HOTN2MAKER'], 17),
       gv: colOf(['G/V MAKER'], 18),
       sc: colOf(['S/C MAKER'], 20),
-      hj: colOf(['H/J MAKER'], 22),
       model: colOf(['MODEL'], 23),
       serial: colOf(['SERIAL-NO', 'SERIAL NO'], 25),
       setup: colOf(['SET-UP일 (납품일)', 'SET-UP일(납품일)'], 26),
@@ -1251,7 +1254,7 @@
       const hn2 = textAt(r, C.hn2);
       const hn2u = hn2.toUpperCase();
       const line4 = (!hn2 || hn2u === 'NA' || hn2u === 'N/A' || hn2u === '0') ? 'HN2 미사용' : ('HN2 ' + hn2);
-      const line5 = `S/C ${normNa(textAt(r, C.sc))} / G/V ${normNa(textAt(r, C.gv))} / H/J ${normNa(textAt(r, C.hj))}`;
+      const line5 = `S/C ${normNa(textAt(r, C.sc))} / G/V ${normNa(textAt(r, C.gv))}`;
       const tail = `셋업 ${dateAt(r, C.setup)}\n턴온 ${dateAt(r, C.turn)}\n가동 ${orDash(textAt(r, C.mtbf))}`;
       const tcell = cellAt(r, C.turn);
       const tser = turnSerial(tcell);
