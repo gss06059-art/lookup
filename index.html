@@ -492,7 +492,7 @@
       </div>
     </details>
 
-    <div class="hint" style="padding:0 2px;">평택 P-PJT 전용 · 일반 글씨 기준(빨간 글씨는 일반 기록이 없을 때만 표시) · DRY 우선, BOOSTER가 함께 있으면 전환 가능</div>
+    <div class="hint" style="padding:0 2px;">이력 + GCS 시트 · 평택 P-PJT 전용 · 일반 글씨 기준(빨간 글씨는 일반 기록이 없을 때만 표시) · DRY 우선, BOOSTER가 함께 있으면 전환 가능</div>
   </section>
 
   <!-- TAB 2: 하루 작업 -->
@@ -596,8 +596,12 @@
       const k = KEYS[i];
       const rec = ITEMS[k];
       if (!rec) continue;
-      KEY_INDEX[normText(k)] = k;
-      FLAT_INDEX[flatKey(k)] = k;
+      // 정규화 키(대소문자·공백·_/- 무시) 색인.
+      // 시트 간 겹칠 때(예: 이력 '-'·빨간 글씨 vs GCS '_'·일반 글씨)는 사용 중(일반 글씨) 키를 우선
+      const nk0 = normText(k), fk0 = flatKey(k);
+      const prevN = KEY_INDEX[nk0], prevF = FLAT_INDEX[fk0];
+      if (prevN === undefined || (isRedRec(ITEMS[prevN]) && !isRedRec(rec))) KEY_INDEX[nk0] = k;
+      if (prevF === undefined || (isRedRec(ITEMS[prevF]) && !isRedRec(rec))) FLAT_INDEX[fk0] = k;
       const blob = normText([rec[0], rec[1], rec[2], rec[3], rec[4]].join(' '));
       SEARCH.push({
         k: k,
@@ -646,6 +650,25 @@
     const line = document.createElement('div');
     line.textContent = `업로드 ${uploadMeta.fileName} · 기준일 ${uploadMeta.updated || '-'} · 저장 ${fmtClock(uploadMeta.uploadedAt)}`;
     uploadNote.appendChild(line);
+    const sh = DATA.stats && DATA.stats.sheets;
+    if (sh && typeof sh === 'object') {
+      const parts = [];
+      Object.keys(sh).forEach((nm) => {
+        const s = sh[nm];
+        if (s && typeof s.keys === 'number' && s.keys > 0) parts.push(`${nm} ${Number(s.keys).toLocaleString()}대`);
+      });
+      if (parts.length) {
+        const sline = document.createElement('div');
+        sline.textContent = '불러온 시트 · ' + parts.join(' + ');
+        uploadNote.appendChild(sline);
+      }
+    }
+    if (uploadMeta.parser && uploadMeta.parser < 2) {
+      const w = document.createElement('div');
+      w.className = 'warn';
+      w.textContent = '이전 버전에서 올린 일보예요 · 일보 엑셀을 다시 올리면 GCS 시트도 함께 읽어요.';
+      uploadNote.appendChild(w);
+    }
     if (uploadMeta.persistFailed) {
       const w = document.createElement('div');
       w.className = 'warn';
@@ -1032,7 +1055,7 @@
     const d2 = document.createElement('div');
     d2.style.marginTop = '4px';
     d2.style.fontSize = '12.5px';
-    d2.textContent = "'이력' 시트를 읽어 이 기기에 저장하니, 한 번만 넣으면 오프라인에서도 계속 써요.";
+    d2.textContent = "'이력'과 'GCS' 시트를 읽어 이 기기에 저장하니, 한 번만 넣으면 오프라인에서도 계속 써요.";
     card.appendChild(d2);
     resultArea.appendChild(card);
     recentArea.textContent = '';
@@ -1288,85 +1311,22 @@
     return { redRows: redRows, rows: rows, fontCount: fontRed.length, xfCount: xfRed.length };
   }
 
+  // 일보 엑셀 파싱: '이력' 시트 + (있으면) 'GCS' 시트를 함께 읽어 하나로 합친다.
+  // 두 시트는 열 구성이 조금 다르다 — GCS 시트는 C/H 뒤에 RPM 3열이 끼어 뒤쪽 열이 +3 칸 밀려 있다.
+  // 그래서 열 위치를 고정값으로 쓰지 않고, 시트마다 헤더 이름으로 찾는다.
   function parsePpjtXlsx(buf, fileName) {
     if (typeof XLSX_LIB === 'undefined' || !XLSX_LIB) throw new Error('xlsx.full.min.js가 로드되지 않았어요');
     const u8 = new Uint8Array(buf);
     const wb = XLSX_LIB.read(u8, { type: 'array', cellStyles: true, bookFiles: true, dense: true });
     const names = wb.SheetNames || [];
-    const sheetName = names.indexOf('이력') >= 0 ? '이력' : names[0];
-    const ws = sheetName ? wb.Sheets[sheetName] : null;
-    if (!ws || !ws['!ref']) throw new Error('이력 시트를 찾지 못했어요');
-    let redInfo = null;
-    try { redInfo = buildRedRows(wb, sheetName); } catch (e) { redInfo = null; }
-    const styleOk = !!(redInfo && redInfo.rows > 0);
-    const redRows = styleOk ? redInfo.redRows : null;
-
-    const range = XLSX_LIB.utils.decode_range(ws['!ref']);
-    const data = ws['!data']; // dense 모드: data[r][c]
-    function cellAt(r, c) {
-      if (!data) return null;
-      const row = data[r];
-      return row ? row[c] : null;
-    }
-    function textAt(r, c) {
-      const cell = cellAt(r, c);
-      if (!cell) return '';
-      const v = cell.v;
-      if (v == null) return '';
-      if (typeof v === 'number') return String(v);
-      return String(v).replace(/\u00a0/g, ' ').replace(/[\r\n]+/g, ' ').trim();
-    }
-    // 헤더 행 찾기 ('설비ID' 가 있는 행)
-    let hr = -1;
-    const maxScanR = Math.min(range.e.r, range.s.r + 8);
-    const maxScanC = Math.min(range.e.c, range.s.c + 60);
-    for (let r = range.s.r; r <= maxScanR && hr < 0; r++) {
-      for (let c = range.s.c; c <= maxScanC; c++) {
-        const cell = cellAt(r, c);
-        if (cell && cell.v != null && String(cell.v).replace(/\s+/g, '').toUpperCase() === '설비ID') { hr = r; break; }
-      }
-    }
-    if (hr < 0) throw new Error("'설비ID' 헤더를 찾지 못했어요");
-    const H = {};
-    for (let c = range.s.c; c <= range.e.c; c++) {
-      const cell = cellAt(hr, c);
-      if (!cell || cell.v == null) continue;
-      const k = String(cell.v).replace(/\s+/g, '').toUpperCase();
-      if (H[k] === undefined) H[k] = c;
-    }
-    function colOf(namesList, fallback) {
-      for (const n of namesList) {
-        const k = n.replace(/\s+/g, '').toUpperCase();
-        if (H[k] !== undefined) return H[k];
-      }
-      return fallback;
-    }
-    const C = {
-      danji: colOf(['단지'], 0),
-      line: colOf(['라인(F/D)', '라인'], 1),
-      floor: colOf(['층수(F)', '층수'], 2),
-      pillar: colOf(['기둥번호'], 3),
-      bay: colOf(['BAY'], 4),
-      proc: colOf(['공정'], 5),
-      pcs: colOf(['세부공정(PCS)'], 6),
-      tmaker: colOf(['TOOL MAKER'], 8),
-      tmodel: colOf(['TOOL MODEL'], 9),
-      sid: colOf(['설비ID'], 10),
-      ch: colOf(['C/H'], 11),
-      pt: colOf(['TYPE'], 13),
-      hn2: colOf(['HOTN2(ERM) MAKER', 'HOTN2 MAKER', 'HOTN2MAKER'], 17),
-      gv: colOf(['G/V MAKER'], 18),
-      sc: colOf(['S/C MAKER'], 20),
-      model: colOf(['MODEL'], 23),
-      serial: colOf(['SERIAL-NO', 'SERIAL NO'], 25),
-      setup: colOf(['SET-UP일 (납품일)', 'SET-UP일(납품일)'], 26),
-      turn: colOf(['TURN-ON', 'TURN ON'], 27),
-      mtbf: colOf(['MTBF'], 28)
-    };
+    const targetSheets = [];
+    if (names.indexOf('이력') >= 0) targetSheets.push('이력');
+    if (names.indexOf('GCS') >= 0) targetSheets.push('GCS');
+    if (!targetSheets.length && names.length) targetSheets.push(names[0]);
+    if (!targetSheets.length) throw new Error('이력 시트를 찾지 못했어요');
 
     const date1904 = !!(wb.Workbook && wb.Workbook.WBProps && wb.Workbook.WBProps.date1904);
-    function dateAt(r, c) {
-      const cell = cellAt(r, c);
+    function dateFromCell(cell) {
       if (!cell || cell.v == null) return '-';
       const v = cell.v;
       if (cell.t === 'd' && v instanceof Date && !isNaN(v)) {
@@ -1418,52 +1378,154 @@
     }
 
     const groups = new Map();
+    const sheetStats = {};
+    const parsedSheets = [];
     let totalRows = 0, redCount = 0, generalCount = 0, maxD = 0;
     const generalTypes = {}, redTypes = {};
-    for (let r = hr + 1; r <= range.e.r; r++) {
-      const sid = textAt(r, C.sid);
-      if (!sid) continue;
-      totalRows++;
-      const ch = textAt(r, C.ch);
-      const display = ch ? `${sid}-${ch}` : sid;
-      const nkey = display.toUpperCase();
-      const isRed = redRows ? redRows.has(r + 1) : false;
-      if (isRed) redCount++; else generalCount++;
-      const typRaw = textAt(r, C.pt).toUpperCase();
-      const type = (typRaw === 'DRY' || typRaw === 'BOOSTER' || typRaw === 'ON-TOOL') ? typRaw : typRaw;
-      if (isRed) redTypes[type || '(기타)'] = (redTypes[type || '(기타)'] || 0) + 1;
-      else generalTypes[type || '(기타)'] = (generalTypes[type || '(기타)'] || 0) + 1;
+    let anyStyleOk = false, styleFail = false;
 
-      const line2 = [
-        orDash(textAt(r, C.danji)),
-        orDash(textAt(r, C.line)),
-        orDash(textAt(r, C.floor)),
-        pillarField(textAt(r, C.pillar), textAt(r, C.bay)),
-        orDash(textAt(r, C.tmaker)),
-        orDash(textAt(r, C.tmodel)),
-        orDash(textAt(r, C.proc)),
-        orDash(textAt(r, C.pcs))
-      ].join(' / ');
-      const line3 = `${orDash(textAt(r, C.model))} / ${orDash(textAt(r, C.serial))}`;
-      const hn2 = textAt(r, C.hn2);
-      const hn2u = hn2.toUpperCase();
-      const line4 = (!hn2 || hn2u === 'NA' || hn2u === 'N/A' || hn2u === '0') ? 'HN2 미사용' : ('HN2 ' + hn2);
-      const line5 = `S/C ${normNa(textAt(r, C.sc))} / G/V ${normNa(textAt(r, C.gv))}`;
-      const tail = `셋업 ${dateAt(r, C.setup)}\n턴온 ${dateAt(r, C.turn)}\n가동 ${orDash(textAt(r, C.mtbf))}`;
-      const tcell = cellAt(r, C.turn);
-      const tser = turnSerial(tcell);
-      if (tser > maxD) maxD = tser;
+    for (let si = 0; si < targetSheets.length; si++) {
+      const sheetName = targetSheets[si];
+      const ws = wb.Sheets[sheetName];
+      if (!ws || !ws['!ref']) continue;
 
-      let g = groups.get(nkey);
-      if (!g) { g = { display: display, rows: [] }; groups.set(nkey, g); }
-      g.rows.push({ rec: [display, line2, line3, line4, line5, tail], red: isRed, type: type, turn: tser, r: r });
+      // 빨간 글씨 판정은 시트마다 자기 XML(행 번호·스타일)을 따로 읽어야 한다
+      let redInfo = null;
+      try { redInfo = buildRedRows(wb, sheetName); } catch (e) { redInfo = null; }
+      const sheetStyleOk = !!(redInfo && redInfo.rows > 0);
+      if (sheetStyleOk) anyStyleOk = true;
+      const redRows = sheetStyleOk ? redInfo.redRows : null;
+
+      const range = XLSX_LIB.utils.decode_range(ws['!ref']);
+      const data = ws['!data']; // dense 모드: data[r][c]
+      function cellAt(r, c) {
+        if (!data) return null;
+        const row = data[r];
+        return row ? row[c] : null;
+      }
+      function textAt(r, c) {
+        const cell = cellAt(r, c);
+        if (!cell) return '';
+        const v = cell.v;
+        if (v == null) return '';
+        if (typeof v === 'number') return String(v);
+        return String(v).replace(/\u00a0/g, ' ').replace(/[\r\n]+/g, ' ').trim();
+      }
+
+      // 헤더 행 찾기 ('설비ID' 가 있는 행)
+      let hr = -1;
+      const maxScanR = Math.min(range.e.r, range.s.r + 8);
+      const maxScanC = Math.min(range.e.c, range.s.c + 60);
+      for (let r = range.s.r; r <= maxScanR && hr < 0; r++) {
+        for (let c = range.s.c; c <= maxScanC; c++) {
+          const cell = cellAt(r, c);
+          if (cell && cell.v != null && String(cell.v).replace(/\s+/g, '').toUpperCase() === '설비ID') { hr = r; break; }
+        }
+      }
+      if (hr < 0) continue;
+      const H = {};
+      for (let c = range.s.c; c <= range.e.c; c++) {
+        const cell = cellAt(hr, c);
+        if (!cell || cell.v == null) continue;
+        const k = String(cell.v).replace(/\s+/g, '').toUpperCase();
+        if (H[k] === undefined) H[k] = c;
+      }
+      // C/H 뒤 열이 몇 칸 밀려 있는지: 이력 0칸, GCS +3칸(RPM 3열)
+      const shift = (H['C/H'] !== undefined && H['TYPE'] !== undefined)
+        ? (H['TYPE'] - H['C/H'] - 2)
+        : (sheetName === 'GCS' ? 3 : 0);
+      function colOf(namesList, fallback) {
+        for (const n of namesList) {
+          const k = n.replace(/\s+/g, '').toUpperCase();
+          if (H[k] !== undefined) return H[k];
+        }
+        return fallback;
+      }
+      const C = {
+        danji: colOf(['단지'], 0),
+        line: colOf(['라인(F/D)', '라인'], 1),
+        floor: colOf(['층수(F)', '층수'], 2),
+        pillar: colOf(['기둥번호'], 3),
+        bay: colOf(['BAY'], 4),
+        proc: colOf(['공정'], 5),
+        pcs: colOf(['세부공정(PCS)'], 6),
+        tmaker: colOf(['TOOL MAKER'], 8),
+        tmodel: colOf(['TOOL MODEL'], 9),
+        sid: colOf(['설비ID'], 10),
+        ch: colOf(['C/H'], 11),
+        pt: colOf(['TYPE'], 13 + shift),
+        hn2: colOf(['HOTN2(ERM) MAKER', 'HOTN2 MAKER', 'HOTN2MAKER'], 17 + shift),
+        gv: colOf(['G/V MAKER'], 18 + shift),
+        sc: colOf(['S/C MAKER'], 20 + shift),
+        model: colOf(['MODEL'], 23 + shift),
+        serial: colOf(['SERIAL-NO', 'SERIAL NO'], 25 + shift),
+        setup: colOf(['SET-UP일 (납품일)', 'SET-UP일(납품일)'], 26 + shift),
+        turn: colOf(['TURN-ON', 'TURN ON'], 27 + shift),
+        mtbf: colOf(['MTBF'], 28 + shift)
+      };
+
+      let sRows = 0, sRed = 0, sGeneral = 0;
+      const sKeyState = {};
+      for (let r = hr + 1; r <= range.e.r; r++) {
+        const sid = textAt(r, C.sid);
+        if (!sid) continue;
+        sRows++;
+        totalRows++;
+        const ch = textAt(r, C.ch);
+        const display = ch ? `${sid}-${ch}` : sid;
+        const nkey = display.toUpperCase();
+        const isRed = redRows ? redRows.has(r + 1) : false;
+        if (isRed) { sRed++; redCount++; } else { sGeneral++; generalCount++; }
+        const typRaw = textAt(r, C.pt).toUpperCase();
+        const type = (typRaw === 'DRY' || typRaw === 'BOOSTER' || typRaw === 'ON-TOOL') ? typRaw : typRaw;
+        if (isRed) redTypes[type || '(기타)'] = (redTypes[type || '(기타)'] || 0) + 1;
+        else generalTypes[type || '(기타)'] = (generalTypes[type || '(기타)'] || 0) + 1;
+
+        const line2 = [
+          orDash(textAt(r, C.danji)),
+          orDash(textAt(r, C.line)),
+          orDash(textAt(r, C.floor)),
+          pillarField(textAt(r, C.pillar), textAt(r, C.bay)),
+          orDash(textAt(r, C.tmaker)),
+          orDash(textAt(r, C.tmodel)),
+          orDash(textAt(r, C.proc)),
+          orDash(textAt(r, C.pcs))
+        ].join(' / ');
+        const line3 = `${orDash(textAt(r, C.model))} / ${orDash(textAt(r, C.serial))}`;
+        const hn2 = textAt(r, C.hn2);
+        const hn2u = hn2.toUpperCase();
+        const line4 = (!hn2 || hn2u === 'NA' || hn2u === 'N/A' || hn2u === '0') ? 'HN2 미사용' : ('HN2 ' + hn2);
+        const line5 = `S/C ${normNa(textAt(r, C.sc))} / G/V ${normNa(textAt(r, C.gv))}`;
+        const tail = `셋업 ${dateFromCell(cellAt(r, C.setup))}\n턴온 ${dateFromCell(cellAt(r, C.turn))}\n가동 ${orDash(textAt(r, C.mtbf))}`;
+        const tcell = cellAt(r, C.turn);
+        const tser = turnSerial(tcell);
+        if (tser > maxD) maxD = tser;
+
+        const ks = sKeyState[nkey] || (sKeyState[nkey] = { w: false, r: false });
+        if (isRed) ks.r = true; else ks.w = true;
+
+        let g = groups.get(nkey);
+        if (!g) { g = { display: display, rows: [] }; groups.set(nkey, g); }
+        g.rows.push({ rec: [display, line2, line3, line4, line5, tail], red: isRed, type: type, turn: tser, r: r, s: si });
+      }
+      let sActive = 0, sRedOnly = 0;
+      const sKeyList = Object.keys(sKeyState);
+      for (let ki = 0; ki < sKeyList.length; ki++) {
+        if (sKeyState[sKeyList[ki]].w) sActive++; else sRedOnly++;
+      }
+      sheetStats[sheetName] = { rows: sRows, general: sGeneral, red: sRed, keys: sKeyList.length, activeKeys: sActive, redOnlyKeys: sRedOnly };
+      if (sRows > 0 && !sheetStyleOk) styleFail = true;
+      parsedSheets.push(sheetName);
     }
+    if (!parsedSheets.length) throw new Error("'이력'·'GCS' 시트에서 '설비ID' 헤더를 찾지 못했어요");
+    const styleOk = anyStyleOk && !styleFail;
 
     function latest(rows) {
       let best = rows[0];
       for (let i = 1; i < rows.length; i++) {
         const x = rows[i];
-        if (x.turn > best.turn || (x.turn === best.turn && x.r > best.r)) best = x;
+        if (x.turn > best.turn) best = x;
+        else if (x.turn === best.turn && (x.s > best.s || (x.s === best.s && x.r > best.r))) best = x;
       }
       return best;
     }
@@ -1530,9 +1592,10 @@
       booster: generalTypes['BOOSTER'] || 0,
       etc: generalTypes['(기타)'] || 0,
       displayActive: displayActive,
-      displayRed: displayRed
+      displayRed: displayRed,
+      sheets: sheetStats
     };
-    return { updated: updated, styleOk: styleOk, items: items, booster: booster, stats: stats, redRows: redCount };
+    return { updated: updated, styleOk: styleOk, items: items, booster: booster, stats: stats, redRows: redCount, sheets: parsedSheets };
   }
 
   if (xlsxFile) {
@@ -1551,14 +1614,14 @@
         setTimeout(() => {
           try {
             const parsed = parsePpjtXlsx(reader.result, f.name);
-            if (!parsed.items || !Object.keys(parsed.items).length) throw new Error('이력 시트에서 설비를 찾지 못했어요');
+            if (!parsed.items || !Object.keys(parsed.items).length) throw new Error('이력·GCS 시트에서 설비를 찾지 못했어요');
             const meta = {
               fileName: f.name, uploadedAt: Date.now(), updated: parsed.updated,
-              styleOk: parsed.styleOk, persistFailed: false
+              styleOk: parsed.styleOk, persistFailed: false, parser: 2
             };
             setData({ updated: parsed.updated, source: f.name, stats: parsed.stats, items: parsed.items, booster: parsed.booster }, meta);
             idbPut(UPLOAD_KEY, {
-              version: 1, fileName: f.name, uploadedAt: meta.uploadedAt, updated: parsed.updated,
+              version: 1, parser: 2, fileName: f.name, uploadedAt: meta.uploadedAt, updated: parsed.updated,
               styleOk: parsed.styleOk, stats: parsed.stats, items: parsed.items, booster: parsed.booster
             }).then(() => {}, () => {
               meta.persistFailed = true;
@@ -1580,7 +1643,7 @@
         if (rec && rec.items && Object.keys(rec.items).length) {
           setData({ updated: rec.updated || '', source: rec.fileName || '', stats: rec.stats || null, items: rec.items, booster: rec.booster || {} }, {
             fileName: rec.fileName || '', uploadedAt: rec.uploadedAt || 0, updated: rec.updated || '',
-            styleOk: rec.styleOk !== false, persistFailed: false
+            styleOk: rec.styleOk !== false, persistFailed: false, parser: rec.parser || 1
           });
         }
       }, () => {});
@@ -2269,12 +2332,14 @@
     for (let i = 0; i < KEYS.length; i++) {
       const k = KEYS[i];
       const nk = k.toUpperCase().replace(/\s+/g, '');
-      let pos = nk.indexOf('-');
-      while (pos > 0) {
-        const pref = nk.slice(0, pos);
-        if (!BY_EQ[pref]) BY_EQ[pref] = [];
-        if (BY_EQ[pref].indexOf(k) < 0) BY_EQ[pref].push(k);
-        pos = nk.indexOf('-', pos + 1);
+      // '-' 뿐 아니라 '_'·'/'·',' 앞부분도 접두 토큰으로 등록 (GCS 호기처럼 '_'가 들어간 이름도 토큰으로 찾게)
+      for (let pos = 1; pos < nk.length; pos++) {
+        const c = nk.charAt(pos);
+        if (c === '-' || c === '_' || c === '/' || c === ',' || c === '.') {
+          const pref = nk.slice(0, pos);
+          if (!BY_EQ[pref]) BY_EQ[pref] = [];
+          if (BY_EQ[pref].indexOf(k) < 0) BY_EQ[pref].push(k);
+        }
       }
     }
   }
@@ -2288,7 +2353,7 @@
     if (!BY_EQ) buildBatchIndex();
     const upper = cleaned.toUpperCase().replace(/\u00A0/g, ' ');
     const lineFlat = flatKey(upper);
-    const tokens = upper.match(/[A-Z][A-Z0-9]{2,}/g) || [];
+    const tokens = upper.match(/[A-Z][A-Z0-9_]{2,}/g) || [];
     for (let t = 0; t < tokens.length; t++) {
       const tok = tokens[t];
       const group = BY_EQ[tok];
@@ -2304,7 +2369,8 @@
         let best = null, bestLen = 0, bestCount = 0;
         for (let i = 0; i < group.length; i++) {
           const kc = group[i].toUpperCase().replace(/\s+/g, '');
-          if (kc.indexOf(tok) !== 0 || kc.charAt(tok.length) !== '-') continue;
+          const sep = kc.charAt(tok.length);
+          if (kc.indexOf(tok) !== 0 || (sep !== '-' && sep !== '_' && sep !== '/')) continue;
           const chFlat = flatKey(kc.slice(tok.length + 1));
           if (!chFlat || lineFlat.indexOf(chFlat) < 0) continue;
           if (chFlat.length > bestLen) { best = group[i]; bestLen = chFlat.length; bestCount = 1; }
