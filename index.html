@@ -2675,7 +2675,7 @@
 
   function fmtHm(h, m) { return pad2(h) + ':' + pad2(m); }
   function addHourFmt(h, m) { return fmtHm((h + 1) % 24, m); }
-  // '17:30' → '17:30-18:30' · '17:30~19:00' → '17:30-19:00' · '14일 10시' → '10:00-11:00' · '23:30' → '23:30-00:30'
+  // '17:30' → '17:30-18:30' · '17:30~19:00' → '17:30-19:00' · '14일 10시' → '10:00-11:00' · '23:30' → '23:30-00:30' · '20일14시30' → '14:30-15:30'
   function parseClockLine(raw) {
     const s = String(raw == null ? '' : raw).replace(/\u00a0/g, ' ').trim();
     if (!s) return '';
@@ -2691,7 +2691,7 @@
       }
       return fmtHm(h1, m1) + '-' + addHourFmt(h1, m1);
     }
-    m = /^(\d{1,2})\s*시(?:\s*(\d{1,2})\s*분)?\s*(?:[-~–—]\s*(\d{1,2})\s*시(?:\s*(\d{1,2})\s*분)?)?$/.exec(rest);
+    m = /^(\d{1,2})\s*시(?:\s*(\d{1,2})\s*분?)?\s*(?:[-~–—]\s*(\d{1,2})\s*시(?:\s*(\d{1,2})\s*분?)?)?$/.exec(rest);
     if (m) {
       const h1 = parseInt(m[1], 10), m1 = m[2] ? parseInt(m[2], 10) : 0;
       if (h1 > 23 || m1 > 59) return '';
@@ -2709,13 +2709,13 @@
   }
   // 한 줄에서 시각 + 나머지 텍스트 추출
   // '17:30' → { time: '17:30-18:30', rest: '' } · '14:30 방치압 요청' → { time: '14:30-15:30', rest: '방치압 요청' }
-  // '방치압 요청 14:30' · '14:30-15:30 트랩교체' · '14시 방치압' 모두 지원
+  // '방치압 요청 14:30' · '14:30-15:30 트랩교체' · '14시 방치압' · '14시30' 모두 지원
   function extractTimeFromLine(raw) {
     const s = String(raw == null ? '' : raw).replace(/\u00a0/g, ' ').trim();
     if (!s) return null;
     const whole = parseClockLine(s);
     if (whole) return { time: whole, rest: '' };
-    const m = /(\d{1,2}:\d{2}(?:\s*[-~–—]\s*\d{1,2}:\d{2})?)|(\d{1,2}\s*시(?:\s*\d{1,2}\s*분)?(?:\s*[-~–—]\s*\d{1,2}\s*시(?:\s*\d{1,2}\s*분)?)?)/.exec(s);
+    const m = /(\d{1,2}:\d{2}(?:\s*[-~–—]\s*\d{1,2}:\d{2})?)|(\d{1,2}\s*시(?:\s*\d{1,2}\s*분?)?(?:\s*[-~–—]\s*\d{1,2}\s*시(?:\s*\d{1,2}\s*분?)?)?)(?!\d)/.exec(s);
     if (!m) return null;
     const time = parseClockLine(m[0]);
     if (!time) return null;
@@ -3044,12 +3044,14 @@
     const base = extractPmFields(job.blocks[0]);
     const f = extractPmFields(fin);
     const time = f.time || base.time || '-';
-    const worker = f.worker || (swing || '');
+    const worker = swing || '';
     const lp = locPartsOf(rec);
     const locLine = joinLoc([lp.line, pillarFirst(lp.pillar), lp.maker, lp.tmodel, lp.proc, pcsCompact(lp.pcs)]);
     const tp = tailPartsOf(rec);
     const sc = scMakerOf(rec);
-    const hn2 = (rec[3] && rec[3] !== 'HN2 미사용') ? rec[3] : 'HN2';
+    const hn2Raw = String(rec[3] || '').trim();
+    const hn2Maker = hn2Raw.replace(/^HN2\s*/i, '').trim();
+    const hn2 = (!hn2Maker || hn2Raw === 'HN2 미사용' || /^(NA|N\/A|-)$/i.test(hn2Maker)) ? 'HN2 NA' : hn2Raw;
     const lines = [
       '가동전',
       locLine,
