@@ -804,6 +804,12 @@
       w.textContent = '⚠ 이 파일은 글자색(빨간 글씨)을 읽지 못해 빨간 글씨 구분 없이 전체를 표시해요.';
       uploadNote.appendChild(w);
     }
+    if (uploadMeta.parser && uploadMeta.parser < 2) {
+      const w = document.createElement('div');
+      w.className = 'warn';
+      w.textContent = '이전 버전에서 올린 일보예요 · 일보 엑셀을 다시 올리면 가동일이 매일 자동으로 바뀌어요.';
+      uploadNote.appendChild(w);
+    }
     const reset = document.createElement('button');
     reset.type = 'button';
     reset.className = 'mini-link';
@@ -1453,10 +1459,32 @@
     const matches = activeMatches.length ? activeMatches : redMatches;
     return { exact: matches.length === 1 ? matches[0] : null, matches };
   }
+  // ===== 가동 MTBF: 엑셀 MTBF 수식이 TODAY()를 참조하는 행은 조회 시점의 오늘(KST) 기준으로 매일 자동 계산 =====
+  // rec[7]: 매일 바뀌는 행이면 TURN-ON 날짜(YYYY-MM-DD), TURN-ON이 비었거나 날짜가 아니면 '-' — 없으면(고정 행·구버전 저장분) 기존 값 유지
+  function kstTodayYmd() {
+    const d = new Date(Date.now() + 9 * 3600 * 1000); // Asia/Seoul = UTC+9 (서머타임 없음)
+    const p = n => String(n).padStart(2, '0');
+    return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())}`;
+  }
+  function liveMtbfText(turnYmd) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(turnYmd == null ? '' : turnYmd));
+    if (!m) return '-';
+    const t = kstTodayYmd().split('-');
+    const start = Date.UTC(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10));
+    const today = Date.UTC(parseInt(t[0], 10), parseInt(t[1], 10) - 1, parseInt(t[2], 10));
+    const days = Math.round((today - start) / 86400000);
+    return String(days < 0 ? 0 : days); // TURN-ON이 미래면 음수 대신 0
+  }
+  function tailWithLiveMtbf(tail, liveTurn) {
+    const t = String(tail == null ? '' : tail);
+    if (liveTurn == null || liveTurn === '') return t;
+    return t.replace(/가동[^\n]*$/, '가동 ' + liveMtbfText(liveTurn));
+  }
   function formatOutput(rec, extra) {
     const base = rec.slice(0, 5).join('\n');
     // rec[6] = 셋업/턴온/가동 꼬리 (이 업데이트 전 기기에 저장된 기록에는 없어서 그때는 그냥 생략)
-    const tail = (rec.length > 6 && rec[6]) ? '\n' + rec[6] : '';
+    const rawTail = (rec.length > 6 && rec[6]) ? rec[6] : '';
+    const tail = rawTail ? '\n' + tailWithLiveMtbf(rawTail, rec[7]) : '';
     return base + tail + ((extra && extra.length) ? '\n' + extra.join('\n') : '');
   }
   function renderResult(key, extra, pumpMode) {
@@ -2417,7 +2445,7 @@
   function parseDailyXlsx(buf, fileName) {
     if (typeof XLSX_LIB === 'undefined' || !XLSX_LIB) throw new Error('xlsx.full.min.js가 로드되지 않았어요');
     const u8 = new Uint8Array(buf);
-    const wb = XLSX_LIB.read(u8, { type: 'array', cellStyles: true, bookFiles: true, dense: true });
+    const wb = XLSX_LIB.read(u8, { type: 'array', cellStyles: true, bookFiles: true, dense: true, cellFormula: true });
     const names = wb.SheetNames || [];
     const sheetName = names.indexOf('이력') >= 0 ? '이력' : names[0];
     const ws = sheetName ? wb.Sheets[sheetName] : null;
@@ -2485,6 +2513,47 @@
       let s = (typeof cell.v === 'number') ? String(cell.v) : String(cell.v).replace(/\u00a0/g, ' ').trim();
       if (!s || s === '-' || /^#/.test(s) || /^(NA|N\/A)$/i.test(s)) return '-';
       return s;
+    }
+    function colIdxFromLetters(letters) {
+      let n = 0;
+      for (let i = 0; i < letters.length; i++) n = n * 26 + (letters.charCodeAt(i) - 64);
+      return n - 1;
+    }
+    // MTBF 셀 수식이 TODAY()를 직접 쓰거나, 수식이 참조하는 셀(예: 종료일)의 수식이 TODAY()를 포함하면 매일 바뀌는 행
+    function formulaUsesToday(data, r, c, formula, depth, seen) {
+      if (!formula) return false;
+      const f = String(formula);
+      if (/TODAY\s*\(\s*\)/i.test(f)) return true;
+      if (depth <= 0) return false;
+      const key = r + ':' + c;
+      if (seen[key]) return false;
+      seen[key] = true;
+      const re = /\$?([A-Z]{1,3})\$?(\d+)(?::\$?([A-Z]{1,3})\$?(\d+))?/gi;
+      let m;
+      while ((m = re.exec(f))) {
+        if (m.index > 0 && f.charAt(m.index - 1) === '!') continue; // 다른 시트 참조는 이 시트 데이터로 해석하지 않음
+        const c1 = colIdxFromLetters(m[1].toUpperCase());
+        const r1 = parseInt(m[2], 10) - 1;
+        if (!data || r1 < 0 || c1 < 0) continue;
+        if (m[3]) {
+          const c2 = colIdxFromLetters(m[3].toUpperCase());
+          const r2 = parseInt(m[4], 10) - 1;
+          if (r2 < r1 || c2 < c1 || (r2 - r1 + 1) * (c2 - c1 + 1) > 4000) continue;
+          for (let rr = r1; rr <= r2; rr++) {
+            const row = data[rr];
+            if (!row) continue;
+            for (let cc = c1; cc <= c2; cc++) {
+              const cell = row[cc];
+              if (cell && cell.f && formulaUsesToday(data, rr, cc, cell.f, depth - 1, seen)) return true;
+            }
+          }
+        } else {
+          const row = data[r1];
+          const cell = row ? row[c1] : null;
+          if (cell && cell.f && formulaUsesToday(data, r1, c1, cell.f, depth - 1, seen)) return true;
+        }
+      }
+      return false;
     }
     // 헤더 맵
     const H = {};
@@ -2554,6 +2623,13 @@
       if (dnum > maxD) maxD = dnum;
       const mtbfV = numAt(r, C.mtbf);
       const mtbf = isNaN(mtbfV) ? 0 : mtbfV;
+      // MTBF 수식이 TODAY()를 참조하면 매일 바뀌는 행 → TURN-ON 날짜를 기억(날짜가 아니면 '-')
+      const mcell = cellAt(r, C.mtbf);
+      let liveTurn = '';
+      if (mcell && mcell.f && formulaUsesToday(data, r, C.mtbf, mcell.f, 5, {})) {
+        const tdate = dateAt(r, C.turn);
+        liveTurn = /^\d{4}-\d{2}-\d{2}$/.test(tdate) ? tdate : '-';
+      }
       const hn2t = textAt(r, C.hn2t), hn2f = textAt(r, C.hn2f);
       const dmodel = textAt(r, C.dmodel);
       const rec = [
@@ -2567,7 +2643,7 @@
       ];
       const isHot = /HOT\s*GUN/i.test(rec[5]) || /HOT\s*GUN/i.test(rec[6]);
       const tail = `셋업 ${dateAt(r, C.setup)}\n턴온 ${dateAt(r, C.turn)}\n가동 ${orDashCell(r, C.mtbf)}`;
-      const entry = { rec: rec, d: dnum, mtbf: mtbf, isHot: isHot, tail: tail };
+      const entry = { rec: rec, d: dnum, mtbf: mtbf, isHot: isHot, tail: tail, live: liveTurn };
       if (!isRed) {
         const b = g.bestW;
         if (!b || entry.d > b.d || (entry.d === b.d && entry.mtbf >= b.mtbf)) g.bestW = entry;
@@ -2586,8 +2662,9 @@
       if (flag) redFlagged++;
       const rec = use.rec.slice(0, 5);
       if (flag) rec.push(1);
-      // rec[5] = 빨간 글씨 플래그, rec[6] = 셋업/턴온/가동 3줄 꼬리 (이 업데이트 전 저장 기록에는 없음)
+      // rec[5] = 빨간 글씨 플래그, rec[6] = 셋업/턴온/가동 3줄 꼬리 (이 업데이트 전 저장 기록에는 없음), rec[7] = 매일 바뀌는 가동일의 TURN-ON 날짜
       if (use.tail) { if (rec.length < 6) rec[5] = 0; rec[6] = use.tail; }
+      if (use.live) rec[7] = use.live;
       if (g.pt === 'BOOSTER') booster[g.key] = rec;
       else items[g.key] = rec;
       if (g.hasWhite && use.isHot && hot_gun.indexOf(g.key) < 0) hot_gun.push(g.key);
@@ -2633,12 +2710,12 @@
             const parsed = parseDailyXlsx(reader.result, f.name);
             const meta = {
               fileName: f.name, uploadedAt: Date.now(), updated: parsed.updated,
-              styleOk: parsed.styleOk, persistFailed: false,
+              styleOk: parsed.styleOk, persistFailed: false, parser: 2,
               redRows: parsed.redRows, totalRows: parsed.totalRows
             };
             setData({ updated: parsed.updated, hot_gun: parsed.hot_gun, items: parsed.items, booster: parsed.booster }, meta);
             idbPut(UPLOAD_KEY, {
-              version: 1, fileName: f.name, uploadedAt: meta.uploadedAt, updated: parsed.updated,
+              version: 1, parser: 2, fileName: f.name, uploadedAt: meta.uploadedAt, updated: parsed.updated,
               styleOk: parsed.styleOk, redRows: parsed.redRows, totalRows: parsed.totalRows,
               hot_gun: parsed.hot_gun, items: parsed.items, booster: parsed.booster
             }).then(() => {}, () => {
@@ -2661,7 +2738,7 @@
         if (rec && rec.items && Object.keys(rec.items).length) {
           setData({ updated: rec.updated || '', hot_gun: rec.hot_gun || [], items: rec.items, booster: rec.booster || {} }, {
             fileName: rec.fileName || '', uploadedAt: rec.uploadedAt || 0, updated: rec.updated || '',
-            styleOk: rec.styleOk !== false, persistFailed: false
+            styleOk: rec.styleOk !== false, persistFailed: false, parser: rec.parser || 1
           });
         }
       }, () => {});
