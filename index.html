@@ -1943,7 +1943,7 @@
         out.push(src);
       }
     }
-    // 일반 서식 숫자가 지수 표기(7.59798E+13)로 바뀌는 경우 원래 정수 문자열로 되돌림 (긴 숫자 S/N 등)
+    // 일반 서식 숫자가 지수 표기(E+13 꼴)로 바뀌는 경우 원래 정수 문자열로 되돌림 (긴 숫자 S/N 등)
     for (const addr in ws) {
       if (!addr || addr.charAt(0) === '!') continue;
       const cell = ws[addr];
