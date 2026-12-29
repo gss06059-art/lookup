@@ -362,6 +362,89 @@
     width: auto;
     vertical-align: middle;
   }
+  /* 탭 */
+  .tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 6px;
+    background: var(--card);
+    padding: 5px;
+    border-radius: 14px;
+  }
+  .tab-btn {
+    min-height: 44px;
+    border: none;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--quiet);
+    font-family: inherit;
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 150ms ease-out, color 150ms ease-out, transform 120ms ease-out;
+  }
+  .tab-btn:active { transform: scale(0.97); }
+  .tab-btn.active { background: var(--key); color: var(--on-key); }
+  .panel { display: none; flex-direction: column; gap: 14px; }
+  .panel.active { display: flex; }
+  /* 접이식 시트 연동 박스 */
+  .url-box { background: var(--card); border-radius: 14px; padding: 0 14px; }
+  .url-box summary {
+    list-style: none;
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--quiet);
+    cursor: pointer;
+  }
+  .url-box summary::-webkit-details-marker { display: none; }
+  .url-box summary .sum-label { flex: 1; min-width: 0; }
+  .url-box summary .url-badge { font-weight: 500; font-size: 12px; color: var(--faint); white-space: nowrap; }
+  .url-box summary .url-badge.on { color: var(--green); }
+  .url-box summary::after { content: '▾'; font-size: 12px; flex: none; }
+  .url-box[open] summary::after { content: '▴'; }
+  .url-body { display: flex; flex-direction: column; gap: 8px; padding: 0 0 12px; }
+  .url-body input {
+    width: 100%;
+    min-height: 42px;
+    border: none;
+    border-radius: 10px;
+    background: var(--fill);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 13px;
+    padding: 10px 12px;
+    outline: none;
+  }
+  .url-body input:focus { box-shadow: 0 0 0 2px var(--key); }
+  .url-body .primary-btn, .url-body .ghost-btn { min-height: 40px; font-size: 14px; }
+  .btn-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; }
+  .ghost-btn {
+    min-height: 48px;
+    border: none;
+    border-radius: 12px;
+    background: var(--fill);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 15px;
+    font-weight: 600;
+    padding: 0 18px;
+    cursor: pointer;
+    transition: transform 120ms ease-out;
+  }
+  .ghost-btn:active { transform: scale(0.98); }
+  .chip.active { background: var(--key); color: var(--on-key); }
+  textarea.batch-input { min-height: 160px; max-height: 360px; padding: 14px; }
+  /* SPARE 목록 */
+  .spare-row { align-items: flex-start !important; cursor: default !important; }
+  .spare-left { min-width: 0; flex: 1; }
+  .spare-title { font-size: 15px; font-weight: 700; letter-spacing: -0.01em; word-break: break-all; }
+  .spare-line { font-size: 12.5px; color: var(--quiet); line-height: 1.5; margin-top: 2px; white-space: pre-line; word-break: break-word; }
+  .spare-line.note { color: var(--text); }
+  .spare-tag { display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: var(--fill); color: var(--quiet); margin-left: 6px; white-space: nowrap; }
 </style>
 </head>
 <body>
@@ -376,17 +459,96 @@
     <input type="file" id="xlsxFile" class="sr-only" tabindex="-1" aria-hidden="true" accept=".xlsx,.xlsm,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,application/vnd.ms-excel.sheet.macroEnabled.12">
   </header>
 
-  <section class="card search-box">
-    <div class="input-wrap">
-      <textarea id="q" rows="1" placeholder="설비ID · C/H · 시리얼 · 모델명 · 기둥번호 검색 (예: 호기명-PM1)" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" enterkeyhint="search"></textarea>
-      <button type="button" class="clear-btn" id="clearBtn" aria-label="지우기">×</button>
+  <nav class="tabs" role="tablist">
+    <button type="button" class="tab-btn active" id="tabSingle" role="tab" aria-selected="true">호기 조회</button>
+    <button type="button" class="tab-btn" id="tabBatch" role="tab" aria-selected="false">하루 작업</button>
+    <button type="button" class="tab-btn" id="tabSpare" role="tab" aria-selected="false">SPARE</button>
+  </nav>
+
+  <!-- TAB 1: 호기 조회 -->
+  <section class="panel active" id="panelSingle">
+    <div class="card search-box">
+      <div class="input-wrap">
+        <textarea id="q" rows="1" placeholder="설비ID · C/H · 시리얼 · 모델명 · 기둥번호 검색 (예: 호기명-PM1)" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" enterkeyhint="search"></textarea>
+        <button type="button" class="clear-btn" id="clearBtn" aria-label="지우기">×</button>
+      </div>
     </div>
+
+    <div id="resultArea" aria-live="polite"></div>
+    <div id="recentArea"></div>
+
+    <details class="url-box" id="cablePanel">
+      <summary>
+        <span class="sum-label">케이블/HN2 시트 연동</span>
+        <span class="url-badge" id="cableBadge">미연동</span>
+      </summary>
+      <div class="url-body">
+        <input type="url" id="cableUrlInput" placeholder="https://docs.google.com/spreadsheets/d/..." autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url">
+        <div class="btn-row">
+          <button type="button" class="primary-btn" id="cableLoadBtn">불러오기</button>
+          <button type="button" class="ghost-btn" id="cableResetBtn">초기화</button>
+        </div>
+        <div class="hint" id="cableStatus" style="padding:0;"></div>
+      </div>
+    </details>
+
+    <div class="hint" style="padding:0 2px;">평택 P-PJT 전용 · 일반 글씨 기준(빨간 글씨는 일반 기록이 없을 때만 표시) · DRY 우선, BOOSTER가 함께 있으면 전환 가능</div>
   </section>
 
-  <div id="resultArea" aria-live="polite"></div>
-  <div id="recentArea"></div>
+  <!-- TAB 2: 하루 작업 -->
+  <section class="panel" id="panelBatch">
+    <div class="card search-box">
+      <textarea id="batchInput" class="batch-input" placeholder="하루 작업 전체 내용을 그대로 붙여 넣으세요.&#10;각 호기 줄 바로 아래에 위치 · 모델 2줄과 케이블/HN2 상태를 자동으로 넣어 드려요." autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
+      <div class="mode-seg" role="group" aria-label="펌프 기준 선택">
+        <button type="button" class="mode-btn active" id="batchDryBtn">DRY 우선</button>
+        <button type="button" class="mode-btn" id="batchBoosterBtn">BOOSTER 우선</button>
+      </div>
+      <div class="chips" style="gap:6px;">
+        <button type="button" class="chip active" id="batchCableBtn" aria-pressed="true" style="min-height:36px;font-size:12px;">케이블/HN2 상태 포함</button>
+      </div>
+      <div class="btn-row">
+        <button type="button" class="primary-btn" id="batchRunBtn">위치 · 모델 자동 넣기</button>
+        <button type="button" class="ghost-btn" id="batchClearBtn">지우기</button>
+      </div>
+    </div>
+    <div id="batchResult"></div>
+  </section>
 
-  <div class="hint" style="padding:0 2px;">평택 P-PJT 전용 · 일반 글씨 기준(빨간 글씨는 일반 기록이 없을 때만 표시) · DRY 우선, BOOSTER가 함께 있으면 전환 가능</div>
+  <!-- TAB 3: SPARE -->
+  <section class="panel" id="panelSpare">
+    <details class="url-box" id="spareUrlBox">
+      <summary>
+        <span class="sum-label">SPARE 시트 연동</span>
+        <span class="url-badge" id="spareUrlBadge">미연동</span>
+      </summary>
+      <div class="url-body">
+        <input type="url" id="spareUrlInput" placeholder="https://docs.google.com/spreadsheets/d/..." autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url">
+        <div class="btn-row">
+          <button type="button" class="primary-btn" id="spareLoadBtn">불러오기</button>
+          <button type="button" class="ghost-btn" id="spareResetBtn">초기화</button>
+        </div>
+        <div class="hint" id="spareUrlStatus" style="padding:0;"></div>
+      </div>
+    </details>
+    <div class="card search-box">
+      <div class="input-wrap">
+        <textarea id="spareQ" rows="1" placeholder="S/N · 모델명 · 보관 위치 · 반입자 · 비고 검색" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" enterkeyhint="search"></textarea>
+        <button type="button" class="clear-btn" id="spareQClear" aria-label="지우기">×</button>
+      </div>
+      <div class="chips" id="spareDeptChips">
+        <button type="button" class="chip active" data-spare-dept="ALL">전체</button>
+        <button type="button" class="chip" data-spare-dept="MEMORY">MEMORY</button>
+        <button type="button" class="chip" data-spare-dept="FOUNDRY">FOUNDRY</button>
+        <button type="button" class="chip" data-spare-dept="ACC">ACC</button>
+      </div>
+      <div class="btn-row">
+        <div class="hint" id="spareStatus" style="padding:0;font-weight:600;"></div>
+        <button type="button" class="ghost-btn" id="spareRefreshBtn" style="min-height:36px;padding:0 14px;font-size:13px;">새로고침</button>
+      </div>
+    </div>
+    <div id="spareResult"></div>
+  </section>
+
   <footer class="license-note">
     <div>Excel parsing by <a href="https://sheetjs.com/" target="_blank" rel="noopener">SheetJS</a> (Apache-2.0) · <a href="./THIRD_PARTY_LICENSES.txt" target="_blank" rel="noopener">라이선스 고지</a></div>
     <a class="visit-badge" href="https://hits.sh/gss06059-art.github.io/lookup/" target="_blank" rel="noopener" aria-label="오늘 방문자 수 통계 (hits.sh)"><img src="https://hits.sh/gss06059-art.github.io/lookup.svg?view=today-total&amp;style=flat-square&amp;label=Today&amp;color=3182f6&amp;labelColor=555555" alt="Today 방문자 수" height="18" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'"></a>
@@ -446,6 +608,7 @@
         type: rec[6] || ''
       });
     }
+    BY_EQ = null;
   }
 
   function countStats() {
@@ -668,9 +831,12 @@
   function stripHj(s) {
     return String(s == null ? '' : s).replace(/\s*\/\s*H\/J(?:\s.*)?$/, '');
   }
-  function formatRec(rec, extra) {
+  function formatRec(rec, extra, cableLines) {
     const base = [rec[0], rec[1], rec[2], rec[3], stripHj(rec[4]), rec[5]].join('\n');
-    return (extra && extra.length) ? base + '\n' + extra.join('\n') : base;
+    const parts = [base];
+    if (extra && extra.length) parts.push(extra.join('\n'));
+    if (cableLines && cableLines.length) parts.push(cableLines.join('\n'));
+    return parts.join('\n');
   }
   function badgeEl(rec, isBooster) {
     const b = document.createElement('div');
@@ -709,7 +875,7 @@
     const rec = useBooster ? BOOSTER[key] : ITEMS[key];
     if (!rec) return;
     const isRed = isRedRec(rec);
-    const text = formatRec(rec, extra);
+    const text = formatRec(rec, extra, getCableLines(key));
 
     const card = document.createElement('div');
     card.className = 'card result-card';
@@ -1421,10 +1587,693 @@
     } catch {}
   }
 
+  // ===== 탭 전환 =====
+  const tabSingle = document.getElementById('tabSingle');
+  const tabBatch = document.getElementById('tabBatch');
+  const tabSpare = document.getElementById('tabSpare');
+  const panelSingle = document.getElementById('panelSingle');
+  const panelBatch = document.getElementById('panelBatch');
+  const panelSpare = document.getElementById('panelSpare');
+  function switchTab(which) {
+    [['single', tabSingle, panelSingle], ['batch', tabBatch, panelBatch], ['spare', tabSpare, panelSpare]].forEach(function(item) {
+      const on = item[0] === which;
+      if (item[1]) {
+        item[1].classList.toggle('active', on);
+        item[1].setAttribute('aria-selected', on ? 'true' : 'false');
+      }
+      if (item[2]) item[2].classList.toggle('active', on);
+    });
+    try { sessionStorage.setItem('ppjt_active_tab', which); } catch {}
+  }
+  if (tabSingle) tabSingle.addEventListener('click', () => switchTab('single'));
+  if (tabBatch) tabBatch.addEventListener('click', () => switchTab('batch'));
+  if (tabSpare) tabSpare.addEventListener('click', () => switchTab('spare'));
+
+  // ===== 공통: 작은 DOM 헬퍼 · RFC-4180 CSV 파서 · 구글 시트 gviz CSV =====
+  function makeEl(tag, className, text) {
+    const e = document.createElement(tag);
+    if (className) e.className = className;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function ccell(row, idx) {
+    if (!row || row[idx] == null) return '';
+    return String(row[idx]).replace(/\u00A0/g, ' ').trim();
+  }
+  function parseCsv(text) {
+    const s = String(text == null ? '' : text).replace(/^\uFEFF/, '');
+    const rows = [];
+    let row = [];
+    let cur = '';
+    let inQ = false;
+    let i = 0;
+    const n = s.length;
+    while (i < n) {
+      const ch = s.charAt(i);
+      if (inQ) {
+        if (ch === '"') {
+          if (s.charAt(i + 1) === '"') { cur += '"'; i += 2; continue; }
+          inQ = false; i++; continue;
+        }
+        cur += ch; i++; continue;
+      }
+      if (ch === '"' && cur === '') { inQ = true; i++; continue; }
+      if (ch === ',') { row.push(cur); cur = ''; i++; continue; }
+      if (ch === '\r' || ch === '\n') {
+        if (ch === '\r' && s.charAt(i + 1) === '\n') i++;
+        if (cur !== '' || row.length) row.push(cur);
+        rows.push(row); row = []; cur = ''; i++; continue;
+      }
+      cur += ch; i++;
+    }
+    if (cur.length || row.length) { row.push(cur); rows.push(row); }
+    return rows;
+  }
+  function parseSheetId(input) {
+    const v = String(input == null ? '' : input).trim();
+    if (!v) return '';
+    const m = v.match(/https?:\/\/docs\.google\.com\/spreadsheets\/d\/([A-Za-z0-9_-]+)/);
+    if (m) return m[1];
+    if (/^[A-Za-z0-9_-]{20,}$/.test(v)) return v;
+    return '';
+  }
+  // 구글 시트 gviz CSV 엔드포인트. headers=0 이어야 병합 셀의 그룹 행/값까지 원본 행 순서 그대로 내려와요.
+  function gvizCsvUrl(sheetId, tabName) {
+    return 'https://docs.google.com/spreadsheets/d/' + sheetId + '/gviz/tq?tqx=out:csv&headers=0&sheet=' + encodeURIComponent(tabName);
+  }
+  function fetchTextWithTimeout(url, timeoutMs) {
+    return new Promise(function(resolve, reject) {
+      let done = false;
+      let ctrl = null;
+      let timer = null;
+      function finish(ok, v) {
+        if (done) return;
+        done = true;
+        if (timer) clearTimeout(timer);
+        if (ok) resolve(v); else reject(v);
+      }
+      const opts = {};
+      if (typeof AbortController !== 'undefined') {
+        try { ctrl = new AbortController(); opts.signal = ctrl.signal; } catch {}
+      }
+      timer = setTimeout(function() {
+        try { if (ctrl) ctrl.abort(); } catch {}
+        finish(false, new Error('시간 초과 (인터넷 연결 확인)'));
+      }, timeoutMs || 20000);
+      fetch(url, opts).then(function(r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.text();
+      }).then(function(t) { finish(true, t); }, function(e) { finish(false, e); });
+    });
+  }
+
+  // ===== 호기 키 정규화 (케이블 시트 매칭용) =====
+  // CH A→A · CHA→A · A-A/A-B→A · B-A/B-B→B · A MAIN/A-MAIN/A-M/A-1 → AMAIN · 1→PM1
+  function canonEquipKey(raw) {
+    let u = String(raw == null ? '' : raw).toUpperCase().replace(/\u00A0/g, ' ').trim();
+    u = u.replace(/\s+/g, '').replace(/_/g, '-');
+    u = u.replace(/-CH([A-Z])$/, '-$1');
+    u = u.replace(/-([AB])(?:-?(?:MAIN|M))$/, '-$1MAIN');
+    u = u.replace(/-([A-Z])-([A-Z])$/, '-$1');
+    u = u.replace(/-([AB])-[12]$/, '-$1MAIN');
+    u = u.replace(/-(\d{1,2})$/, '-PM$1');
+    return u;
+  }
+
+  // ===== 기능 A: 케이블/HN2 시트 (POWR CABLE) =====
+  const CABLE_URL_KEY = 'ppjt_cable_sheet_url';
+  const CABLE_CACHE_KEY = 'ppjt_cable_cache_v1';
+  const CABLE_TAB_HOT = 'HOT N2 시그널케이블';
+  const CABLE_TAB_JOINT = '케이블교체,조인팅확인';
+
+  let cableMap = null;   // null = 아직 안 불러옴. { canonKey: [hn2, joint, cable] } (1 완료, 0 미완료, -1 미등록)
+  let cableMeta = null;  // { updatedAt, hotCount, jointCount }
+  let cableBusy = false;
+
+  function getCableUrl() {
+    try { return (localStorage.getItem(CABLE_URL_KEY) || '').trim(); } catch { return ''; }
+  }
+  function loadCableCache() {
+    try {
+      const raw = localStorage.getItem(CABLE_CACHE_KEY);
+      if (!raw) return null;
+      const obj = JSON.parse(raw);
+      if (obj && obj.map && typeof obj.updatedAt === 'number') return obj;
+    } catch {}
+    return null;
+  }
+  function saveCableCache(meta) {
+    try {
+      localStorage.setItem(CABLE_CACHE_KEY, JSON.stringify({ updatedAt: meta.updatedAt, hotCount: meta.hotCount, jointCount: meta.jointCount, map: cableMap }));
+    } catch {}
+  }
+  function parseCableCsv(hotCsv, jointCsv) {
+    const map = {};
+    let hotCount = 0;
+    let jointCount = 0;
+    const hotRows = parseCsv(hotCsv);
+    for (let i = 0; i < hotRows.length; i++) {
+      const r = hotRows[i];
+      const sid = ccell(r, 4);
+      if (!sid || sid.toUpperCase() === '설비ID') continue;
+      const ch = ccell(r, 5);
+      const ck = canonEquipKey(sid + (ch ? '-' + ch : ''));
+      if (!ck) continue;
+      hotCount++;
+      const done = ccell(r, 8) !== '';
+      const e = map[ck] || [-1, -1, -1];
+      if (done) e[0] = 1; else if (e[0] !== 1) e[0] = 0;
+      map[ck] = e;
+    }
+    const jointRows = parseCsv(jointCsv);
+    for (let i = 0; i < jointRows.length; i++) {
+      const r = jointRows[i];
+      const code = ccell(r, 4);
+      if (!code || code.toUpperCase() === 'CODE') continue;
+      const ch = ccell(r, 8);
+      const ck = canonEquipKey(code + (ch ? '-' + ch : ''));
+      if (!ck) continue;
+      jointCount++;
+      const jointDone = ccell(r, 13) !== '';
+      const cableDone = ccell(r, 12) !== '';
+      const e = map[ck] || [-1, -1, -1];
+      if (jointDone) e[1] = 1; else if (e[1] !== 1) e[1] = 0;
+      if (cableDone) e[2] = 1; else if (e[2] !== 1) e[2] = 0;
+      map[ck] = e;
+    }
+    return { map: map, hotCount: hotCount, jointCount: jointCount };
+  }
+  // 고정 3줄 순서: 파워케이블 조인팅 → 파워케이블 교체 → HN2케이블 교체
+  function getCableLines(key) {
+    if (!cableMap) return [];
+    const e = cableMap[canonEquipKey(key)];
+    if (!e) return [];
+    const out = [];
+    if (e[1] >= 0) out.push(e[1] ? '파워케이블 조인팅 완료' : '파워케이블 조인팅 미완료');
+    if (e[2] >= 0) out.push(e[2] ? '파워케이블 교체 완료' : '파워케이블 교체 미완료');
+    if (e[0] >= 0) out.push(e[0] ? 'HN2케이블 교체 완료' : 'HN2케이블 교체 미완료');
+    return out;
+  }
+  const cablePanel = document.getElementById('cablePanel');
+  const cableUrlInput = document.getElementById('cableUrlInput');
+  const cableLoadBtn = document.getElementById('cableLoadBtn');
+  const cableResetBtn = document.getElementById('cableResetBtn');
+  const cableStatus = document.getElementById('cableStatus');
+  const cableBadge = document.getElementById('cableBadge');
+
+  function renderCableUI(msg) {
+    const loaded = !!cableMap;
+    if (cableBadge) {
+      cableBadge.textContent = loaded ? ('연동됨 · ' + fmtClock(cableMeta.updatedAt)) : '미연동';
+      cableBadge.classList.toggle('on', loaded);
+    }
+    if (cableLoadBtn) {
+      cableLoadBtn.textContent = cableBusy ? '불러오는 중…' : (getCableUrl() ? '새로고침' : '불러오기');
+      cableLoadBtn.disabled = cableBusy;
+    }
+    if (cableStatus) {
+      if (msg) cableStatus.textContent = msg;
+      else if (loaded) cableStatus.textContent = '동기화 ' + fmtClock(cableMeta.updatedAt) + ' · HOT N2 ' + cableMeta.hotCount.toLocaleString() + '건 · 조인팅 ' + cableMeta.jointCount.toLocaleString() + '건';
+      else cableStatus.textContent = '구글 시트 링크를 붙여넣고 [불러오기]를 누르면 HOT N2 · 케이블 교체/조인팅 현황을 실시간으로 읽어와요.';
+    }
+  }
+  function refreshAfterCableChange() {
+    if (lastResult) renderResult(lastResult.key, lastResult.extra || [], lastResult.mode || 'dry');
+    if (batchHasResult && batchInput && batchInput.value.trim()) runBatch();
+  }
+  function applyCableData(hotCsv, jointCsv) {
+    const parsed = parseCableCsv(hotCsv, jointCsv);
+    if (!parsed.hotCount && !parsed.jointCount) throw new Error('시트에서 HOT N2 · 조인팅 탭을 찾지 못했어요');
+    cableMap = parsed.map;
+    cableMeta = { updatedAt: Date.now(), hotCount: parsed.hotCount, jointCount: parsed.jointCount };
+    saveCableCache(cableMeta);
+    renderCableUI();
+    refreshAfterCableChange();
+    return parsed;
+  }
+  function loadCableSheet() {
+    const url = ((cableUrlInput && cableUrlInput.value) || '').trim() || getCableUrl();
+    const id = parseSheetId(url);
+    if (!id) {
+      if (cablePanel) cablePanel.open = true;
+      renderCableUI('https://docs.google.com/spreadsheets/d/... 형식의 구글 시트 링크를 넣어 주세요.');
+      return;
+    }
+    if (cableUrlInput) cableUrlInput.value = url;
+    try { localStorage.setItem(CABLE_URL_KEY, url); } catch {}
+    cableBusy = true;
+    renderCableUI('구글 시트에서 HOT N2 · 조인팅 현황 불러오는 중…');
+    Promise.all([
+      fetchTextWithTimeout(gvizCsvUrl(id, CABLE_TAB_HOT)),
+      fetchTextWithTimeout(gvizCsvUrl(id, CABLE_TAB_JOINT))
+    ]).then(function(pair) {
+      cableBusy = false;
+      try {
+        applyCableData(pair[0], pair[1]);
+      } catch (e) {
+        renderCableUI('불러오기 실패: ' + (e && e.message ? e.message : '시트 형식 확인 필요') + (cableMap ? ' · 이전 데이터 표시 중' : ''));
+      }
+    }, function(err) {
+      cableBusy = false;
+      renderCableUI('불러오기 실패: ' + (err && err.message ? err.message : '인터넷 연결 확인') + (cableMap ? ' · 이전 데이터 표시 중' : ''));
+    });
+  }
+  function resetCable() {
+    try { localStorage.removeItem(CABLE_URL_KEY); localStorage.removeItem(CABLE_CACHE_KEY); } catch {}
+    cableMap = null;
+    cableMeta = null;
+    cableBusy = false;
+    if (cableUrlInput) cableUrlInput.value = '';
+    renderCableUI();
+    refreshAfterCableChange();
+  }
+  if (cableLoadBtn) cableLoadBtn.addEventListener('click', loadCableSheet);
+  if (cableResetBtn) cableResetBtn.addEventListener('click', resetCable);
+
+  // ===== 기능 B: SPARE 시트 (평택 자산센터) =====
+  const SPARE_URL_KEY = 'ppjt_spare_sheet_url';
+  const SPARE_CACHE_KEY = 'ppjt_spare_cache_v1';
+  const SPARE_TABS = ['MEMORY', 'FOUNDRY', 'ACC'];
+  let spareItems = [];
+  let spareMeta = null;
+  let spareBusy = false;
+  let spareDeptFilter = 'ALL';
+
+  const spareUrlBox = document.getElementById('spareUrlBox');
+  const spareUrlInput = document.getElementById('spareUrlInput');
+  const spareLoadBtn = document.getElementById('spareLoadBtn');
+  const spareResetBtn = document.getElementById('spareResetBtn');
+  const spareUrlStatus = document.getElementById('spareUrlStatus');
+  const spareUrlBadge = document.getElementById('spareUrlBadge');
+  const spareQ = document.getElementById('spareQ');
+  const spareQClear = document.getElementById('spareQClear');
+  const spareStatus = document.getElementById('spareStatus');
+  const spareRefreshBtn = document.getElementById('spareRefreshBtn');
+  const spareResult = document.getElementById('spareResult');
+  const spareDeptChips = document.querySelectorAll('[data-spare-dept]');
+
+  function getSpareUrl() {
+    try { return (localStorage.getItem(SPARE_URL_KEY) || '').trim(); } catch { return ''; }
+  }
+  function loadSpareCache() {
+    try {
+      const raw = localStorage.getItem(SPARE_CACHE_KEY);
+      if (!raw) return null;
+      const obj = JSON.parse(raw);
+      if (obj && Array.isArray(obj.items) && typeof obj.updatedAt === 'number') return obj;
+    } catch {}
+    return null;
+  }
+  function saveSpareCache() {
+    try {
+      localStorage.setItem(SPARE_CACHE_KEY, JSON.stringify({ updatedAt: spareMeta.updatedAt, items: spareItems }));
+    } catch {}
+  }
+  function spareTabCounts(items) {
+    const c = { MEMORY: 0, FOUNDRY: 0, ACC: 0 };
+    for (let i = 0; i < items.length; i++) {
+      const t = items[i].tab;
+      if (c[t] == null) c[t] = 0;
+      c[t]++;
+    }
+    return c;
+  }
+  // 병합 셀 대응: 모델명/사업부/운영재고/현 재고 (MEMORY · FOUNDRY), 업체/Model (ACC)은 빈칸이면 직전 값 이어받음
+  function parseSpareTab(csvText, tab) {
+    const rows = parseCsv(csvText);
+    const items = [];
+    if (tab === 'ACC') {
+      const cur = { vendor: '', model: '', stockOp: '' };
+      for (let i = 0; i < rows.length; i++) {
+        const r = rows[i];
+        const b = ccell(r, 1), c = ccell(r, 2), d = ccell(r, 3), sn = ccell(r, 4), f = ccell(r, 5), g = ccell(r, 6);
+        if (sn.toUpperCase() === 'S/N') continue;                      // 헤더 행
+        if (!sn && b && !c && !d && !g) continue;                       // 안내문구 행 (PCS 자산센터 보관중 등)
+        if (b) cur.vendor = b;                                          // 업체
+        if (c) cur.model = c;                                           // Model
+        if (d) cur.stockOp = d;                                         // 운영수량 (병합 셀: 빈칸이면 이어받음)
+        if (!sn) continue;                                              // S/N 없는 행은 그룹 값만 갱신
+        items.push({ tab: 'ACC', vendor: cur.vendor, modelName: cur.vendor, model: cur.model, stockOp: cur.stockOp, stockNow: '', sn: sn, inWho: '', inDate: f, loc: '', note: g });
+      }
+      return items;
+    }
+    const cur = { modelName: '', dept: tab, stockOp: '', stockNow: '' };
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      const b = ccell(r, 1), c = ccell(r, 2), d = ccell(r, 3), e = ccell(r, 4), f = ccell(r, 5), sn = ccell(r, 6);
+      if (sn.toUpperCase() === 'S/N' || ((b === '모델명' || b.toUpperCase() === 'MODEL') && c === '사업부')) continue;   // 헤더 행
+      if (!sn && b && !c && !d && !e && !f) continue;                 // 안내문구 행 (반출증 요청시… 등)
+      if (b) cur.modelName = b;
+      if (c) cur.dept = c;
+      if (d) cur.stockOp = d;
+      if (e) cur.stockNow = e;
+      if (!sn) continue;
+      items.push({ tab: tab, dept: cur.dept || tab, modelName: cur.modelName, model: f, stockOp: cur.stockOp, stockNow: cur.stockNow, sn: sn, inWho: ccell(r, 7), inDate: ccell(r, 8), loc: ccell(r, 9), note: ccell(r, 10) });
+    }
+    return items;
+  }
+  function parseSpareAll(csvByTab) {
+    const items = [];
+    for (let i = 0; i < SPARE_TABS.length; i++) {
+      const tab = SPARE_TABS[i];
+      const part = parseSpareTab(csvByTab[tab] || '', tab);
+      for (let j = 0; j < part.length; j++) items.push(part[j]);
+    }
+    return items;
+  }
+  function setSpareUrlState() {
+    if (spareUrlInput) spareUrlInput.value = getSpareUrl();
+    if (spareLoadBtn) spareLoadBtn.textContent = spareBusy ? '불러오는 중…' : (getSpareUrl() ? '새로고침' : '불러오기');
+  }
+  function renderSpareStatus(msg) {
+    const loaded = spareItems.length > 0;
+    if (spareUrlBadge) {
+      spareUrlBadge.textContent = loaded && spareMeta ? ('연동됨 · ' + fmtClock(spareMeta.updatedAt)) : '미연동';
+      spareUrlBadge.classList.toggle('on', loaded && !!spareMeta);
+    }
+    if (spareStatus) {
+      if (msg) spareStatus.textContent = msg;
+      else if (loaded && spareMeta) {
+        const c = spareTabCounts(spareItems);
+        spareStatus.textContent = '동기화 ' + fmtClock(spareMeta.updatedAt) + ' · ' + spareItems.length.toLocaleString() + '건 (MEMORY ' + c.MEMORY + ' · FOUNDRY ' + c.FOUNDRY + ' · ACC ' + c.ACC + ')';
+      } else {
+        spareStatus.textContent = '시트 미연동 · 위 [SPARE 시트 연동]에서 구글 시트 링크를 넣어 주세요';
+      }
+    }
+  }
+  function renderSpare() {
+    if (!spareResult) return;
+    const rawQ = spareQ ? spareQ.value : '';
+    if (spareQClear) spareQClear.classList.toggle('show', rawQ.length > 0);
+    if (spareQ) autoResize(spareQ, 120);
+    const q = String(rawQ || '').toUpperCase().replace(/\s+/g, '');
+    spareResult.textContent = '';
+    if (!spareItems.length) {
+      const card = makeEl('div', 'card empty');
+      const strong = makeEl('div', '', 'SPARE 데이터가 없어요.');
+      strong.style.fontWeight = '700';
+      strong.style.color = 'var(--text)';
+      strong.style.fontSize = '16px';
+      card.appendChild(strong);
+      const d = makeEl('div', '', '위 [SPARE 시트 연동]을 열어 구글 시트 링크를 넣고 [불러오기]를 눌러 주세요.');
+      d.style.marginTop = '8px';
+      card.appendChild(d);
+      const d2 = makeEl('div', '', 'MEMORY · FOUNDRY · ACC 탭의 재고를 읽어 S/N · 모델명 · 보관 위치로 바로 찾을 수 있어요.');
+      d2.style.marginTop = '4px';
+      d2.style.fontSize = '12.5px';
+      card.appendChild(d2);
+      spareResult.appendChild(card);
+      return;
+    }
+    const filtered = [];
+    for (let i = 0; i < spareItems.length; i++) {
+      const it = spareItems[i];
+      if (spareDeptFilter !== 'ALL' && it.tab !== spareDeptFilter) continue;
+      if (q) {
+        const blob = [it.sn, it.modelName, it.model, it.vendor, it.loc, it.inWho, it.note, it.inDate, it.tab].join(' ').toUpperCase().replace(/\s+/g, '');
+        if (blob.indexOf(q) < 0) continue;
+      }
+      filtered.push(it);
+    }
+    spareResult.appendChild(makeEl('div', 'section-label', 'SPARE ' + filtered.length.toLocaleString() + '건'));
+    if (!filtered.length) {
+      const card = makeEl('div', 'card empty');
+      card.appendChild(makeEl('strong', '', String(rawQ || '').trim() || spareDeptFilter));
+      card.appendChild(document.createElement('br'));
+      card.appendChild(document.createTextNode('조건에 맞는 항목이 없어요.'));
+      spareResult.appendChild(card);
+      return;
+    }
+    const groups = {};
+    for (let i = 0; i < filtered.length; i++) {
+      const t = filtered[i].tab;
+      if (!groups[t]) groups[t] = [];
+      groups[t].push(filtered[i]);
+    }
+    for (let ti = 0; ti < SPARE_TABS.length; ti++) {
+      const tab = SPARE_TABS[ti];
+      const list = groups[tab];
+      if (!list || !list.length) continue;
+      const card = makeEl('div', 'card match-list');
+      const head = makeEl('div', 'section-label', tab + ' (' + list.length + '건)');
+      head.style.margin = '2px 4px 6px';
+      head.style.fontWeight = '600';
+      card.appendChild(head);
+      for (let i = 0; i < list.length; i++) {
+        const it = list[i];
+        const row = makeEl('div', 'match-row spare-row');
+        const left = makeEl('div', 'spare-left');
+        left.appendChild(makeEl('div', 'spare-title', it.sn));
+        if (tab === 'ACC') {
+          left.appendChild(makeEl('div', 'spare-line', (it.vendor || '-') + ' · ' + (it.model || '-')));
+          left.appendChild(makeEl('div', 'spare-line', '반입일 ' + (it.inDate || '-') + (it.stockOp ? ' · 운영 ' + it.stockOp : '')));
+          if (it.note) left.appendChild(makeEl('div', 'spare-line note', '비고: ' + it.note));
+        } else {
+          const modelTxt = (it.modelName || '-') + (it.model && it.model !== it.modelName ? ' / ' + it.model : '');
+          left.appendChild(makeEl('div', 'spare-line', modelTxt));
+          left.appendChild(makeEl('div', 'spare-line', it.loc || '보관 위치 -'));
+          left.appendChild(makeEl('div', 'spare-line', (it.inWho || '-') + ' · ' + (it.inDate || '-')));
+          if (it.note) left.appendChild(makeEl('div', 'spare-line note', '비고: ' + it.note));
+          if (it.stockOp || it.stockNow) left.appendChild(makeEl('div', 'spare-line', '운영재고 ' + (it.stockOp || '-') + ' · 현 재고 ' + (it.stockNow || '-')));
+        }
+        row.appendChild(left);
+        card.appendChild(row);
+      }
+      spareResult.appendChild(card);
+    }
+  }
+  function loadSpareSheet() {
+    const url = ((spareUrlInput && spareUrlInput.value) || '').trim() || getSpareUrl();
+    const id = parseSheetId(url);
+    if (!id) {
+      if (spareUrlBox) spareUrlBox.open = true;
+      if (spareUrlStatus) spareUrlStatus.textContent = 'https://docs.google.com/spreadsheets/d/... 형식의 구글 시트 링크를 넣어 주세요.';
+      return;
+    }
+    if (spareUrlInput) spareUrlInput.value = url;
+    try { localStorage.setItem(SPARE_URL_KEY, url); } catch {}
+    spareBusy = true;
+    setSpareUrlState();
+    if (spareUrlStatus) spareUrlStatus.textContent = '구글 시트에서 MEMORY · FOUNDRY · ACC 불러오는 중…';
+    Promise.all(SPARE_TABS.map(function(t) { return fetchTextWithTimeout(gvizCsvUrl(id, t)); })).then(function(list) {
+      spareBusy = false;
+      try {
+        const byTab = {};
+        for (let i = 0; i < SPARE_TABS.length; i++) byTab[SPARE_TABS[i]] = list[i];
+        const items = parseSpareAll(byTab);
+        if (!items.length) throw new Error('시트에서 MEMORY · FOUNDRY · ACC 항목을 찾지 못했어요');
+        spareItems = items;
+        spareMeta = { updatedAt: Date.now() };
+        saveSpareCache();
+        setSpareUrlState();
+        renderSpareStatus();
+        if (spareUrlStatus) spareUrlStatus.textContent = '방금 최신화 완료 · 시트 링크가 저장됐어요.';
+        renderSpare();
+      } catch (e) {
+        setSpareUrlState();
+        renderSpareStatus('불러오기 실패: ' + (e && e.message ? e.message : '시트 형식 확인 필요') + (spareItems.length ? ' · 이전 데이터 표시 중' : ''));
+      }
+    }, function(err) {
+      spareBusy = false;
+      setSpareUrlState();
+      renderSpareStatus('불러오기 실패: ' + (err && err.message ? err.message : '인터넷 연결 확인') + (spareItems.length ? ' · 이전 데이터 표시 중' : ''));
+    });
+  }
+  function resetSpare() {
+    try { localStorage.removeItem(SPARE_URL_KEY); localStorage.removeItem(SPARE_CACHE_KEY); } catch {}
+    spareItems = [];
+    spareMeta = null;
+    spareBusy = false;
+    if (spareUrlInput) spareUrlInput.value = '';
+    if (spareQ) spareQ.value = '';
+    spareDeptFilter = 'ALL';
+    if (spareDeptChips) spareDeptChips.forEach(function(b) { b.classList.toggle('active', b.getAttribute('data-spare-dept') === 'ALL'); });
+    setSpareUrlState();
+    if (spareUrlStatus) spareUrlStatus.textContent = '구글 시트 링크를 붙여넣고 [불러오기]를 누르면 MEMORY · FOUNDRY · ACC 재고를 실시간으로 읽어와요.';
+    renderSpareStatus();
+    renderSpare();
+  }
+  if (spareDeptChips) spareDeptChips.forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      spareDeptFilter = btn.getAttribute('data-spare-dept') || 'ALL';
+      spareDeptChips.forEach(function(b) { b.classList.toggle('active', b === btn); });
+      renderSpare();
+    });
+  });
+  if (spareQ) spareQ.addEventListener('input', function() { renderSpare(); });
+  if (spareQClear) spareQClear.addEventListener('click', function() { if (spareQ) { spareQ.value = ''; renderSpare(); spareQ.focus(); } });
+  if (spareLoadBtn) spareLoadBtn.addEventListener('click', loadSpareSheet);
+  if (spareResetBtn) spareResetBtn.addEventListener('click', resetSpare);
+  if (spareRefreshBtn) spareRefreshBtn.addEventListener('click', loadSpareSheet);
+
+  // ===== 하루 작업 =====
+  const batchInput = document.getElementById('batchInput');
+  const batchRunBtn = document.getElementById('batchRunBtn');
+  const batchClearBtn = document.getElementById('batchClearBtn');
+  const batchResult = document.getElementById('batchResult');
+  const batchDryBtn = document.getElementById('batchDryBtn');
+  const batchBoosterBtn = document.getElementById('batchBoosterBtn');
+  const batchCableBtn = document.getElementById('batchCableBtn');
+  let batchMode = 'dry';
+  let batchIncludeCable = true;   // 시트를 불러오면 기본 ON
+  let batchHasResult = false;
+  var BY_EQ = null;
+
+  function buildBatchIndex() {
+    BY_EQ = {};
+    for (let i = 0; i < KEYS.length; i++) {
+      const k = KEYS[i];
+      const nk = k.toUpperCase().replace(/\s+/g, '');
+      let pos = nk.indexOf('-');
+      while (pos > 0) {
+        const pref = nk.slice(0, pos);
+        if (!BY_EQ[pref]) BY_EQ[pref] = [];
+        if (BY_EQ[pref].indexOf(k) < 0) BY_EQ[pref].push(k);
+        pos = nk.indexOf('-', pos + 1);
+      }
+    }
+  }
+  function pickRec(key) {
+    if (batchMode === 'booster' && BOOSTER[key]) return BOOSTER[key];
+    return ITEMS[key];
+  }
+  function resolveBatchKey(line) {
+    const cleaned = String(line == null ? '' : line).replace(/^\s*\d+[.)]\s*/, '').trim();
+    if (!cleaned) return null;
+    if (!BY_EQ) buildBatchIndex();
+    const upper = cleaned.toUpperCase().replace(/\u00A0/g, ' ');
+    const lineFlat = flatKey(upper);
+    const tokens = upper.match(/[A-Z][A-Z0-9]{2,}/g) || [];
+    for (let t = 0; t < tokens.length; t++) {
+      const tok = tokens[t];
+      const group = BY_EQ[tok];
+      if (!group || !group.length) continue;
+      // 1) 호기명 전체가 그대로 들어 있으면 (가장 긴 키 우선)
+      const sorted = group.slice().sort(function(a, b) { return b.length - a.length; });
+      for (let i = 0; i < sorted.length; i++) {
+        const kf = flatKey(sorted[i]);
+        if (kf && lineFlat.indexOf(kf) >= 0) return sorted[i];
+      }
+      // 2) C/H만 따로 적힌 경우 (여러 챔버가 있는 호기)
+      if (group.length > 1) {
+        let best = null, bestLen = 0, bestCount = 0;
+        for (let i = 0; i < group.length; i++) {
+          const kc = group[i].toUpperCase().replace(/\s+/g, '');
+          if (kc.indexOf(tok) !== 0 || kc.charAt(tok.length) !== '-') continue;
+          const chFlat = flatKey(kc.slice(tok.length + 1));
+          if (!chFlat || lineFlat.indexOf(chFlat) < 0) continue;
+          if (chFlat.length > bestLen) { best = group[i]; bestLen = chFlat.length; bestCount = 1; }
+          else if (chFlat.length === bestLen) bestCount++;
+        }
+        if (best && bestCount === 1) return best;
+      }
+      // 3) 챔버를 못 가렸으면: 일반 글씨가 하나뿐이면 그것, 아니면 첫 일반 글씨
+      const nonRed = group.filter(function(k) { return ITEMS[k] && !isRedRec(ITEMS[k]); });
+      if (nonRed.length === 1) return nonRed[0];
+      if (group.length === 1) return group[0];
+      if (nonRed.length) return nonRed[0];
+      return group[0];
+    }
+    return null;
+  }
+  function resolveBatchLine(line) {
+    const key = resolveBatchKey(line);
+    if (!key) return null;
+    const rec = pickRec(key);
+    if (!rec) return null;
+    const lines = [rec[1], rec[2] + (isRedRec(rec) ? ' (빨간 글씨)' : '')];
+    if (batchIncludeCable) {
+      const cl = getCableLines(key);
+      for (let i = 0; i < cl.length; i++) lines.push(cl[i]);
+    }
+    return lines;
+  }
+  function setBatchMode(m) {
+    batchMode = m;
+    if (batchDryBtn) batchDryBtn.classList.toggle('active', m === 'dry');
+    if (batchBoosterBtn) batchBoosterBtn.classList.toggle('active', m === 'booster');
+    if (batchHasResult && batchInput && batchInput.value.trim()) runBatch();
+  }
+  function runBatch() {
+    if (!batchResult) return;
+    const raw = batchInput ? batchInput.value : '';
+    batchResult.textContent = '';
+    batchHasResult = false;
+    if (!KEYS.length) {
+      batchResult.appendChild(makeEl('div', 'card empty', '일보 엑셀이 아직 없어요. 위 [일보 엑셀 올리기]로 P-PJT 자동화 운영 일보(.xlsx)를 먼저 올려 주세요.'));
+      return;
+    }
+    if (!raw.trim()) {
+      batchResult.appendChild(makeEl('div', 'card empty', '하루 작업 내용을 붙여 넣고 [위치 · 모델 자동 넣기]를 눌러 주세요.'));
+      return;
+    }
+    const lines = raw.split(/\r?\n/);
+    const out = [];
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      out.push(line);
+      if (!line.trim()) continue;
+      if (/^[ㅡ\-=*\s]+$/.test(line) || /^\s*접수|^\s*요청|^\s*작업|^\s*시간|^\s*\d{2,3}[-\s]?\d{3,4}[-\s]?\d{4}/.test(line)) continue;
+      const add = resolveBatchLine(line);
+      if (add && add.length) for (let j = 0; j < add.length; j++) out.push(add[j]);
+    }
+    const text = out.join('\n');
+    const card = makeEl('div', 'card result-card');
+    const box = makeEl('div', 'output-box');
+    box.textContent = text;
+    const btn = makeEl('button', 'primary-btn', '복사');
+    btn.type = 'button';
+    btn.addEventListener('click', function() { copyOutput(text, box, btn); });
+    card.appendChild(box);
+    card.appendChild(btn);
+    batchResult.appendChild(card);
+    batchHasResult = true;
+  }
+  if (batchDryBtn) batchDryBtn.addEventListener('click', function() { setBatchMode('dry'); });
+  if (batchBoosterBtn) batchBoosterBtn.addEventListener('click', function() { setBatchMode('booster'); });
+  if (batchCableBtn) batchCableBtn.addEventListener('click', function() {
+    batchIncludeCable = !batchIncludeCable;
+    batchCableBtn.classList.toggle('active', batchIncludeCable);
+    batchCableBtn.setAttribute('aria-pressed', batchIncludeCable ? 'true' : 'false');
+    batchCableBtn.textContent = batchIncludeCable ? '케이블/HN2 상태 포함' : '케이블/HN2 상태 숨김';
+    if (batchHasResult && batchInput && batchInput.value.trim()) runBatch();
+  });
+  if (batchRunBtn) batchRunBtn.addEventListener('click', runBatch);
+  if (batchClearBtn) batchClearBtn.addEventListener('click', function() {
+    if (batchInput) batchInput.value = '';
+    if (batchResult) batchResult.textContent = '';
+    batchHasResult = false;
+    if (batchInput) batchInput.focus();
+  });
+
+  // ===== 초기화: 저장된 시트 링크/캐시 복원 · 활성 탭 =====
+  function initSheetsUI() {
+    if (cableUrlInput) cableUrlInput.value = getCableUrl();
+    const ccache = loadCableCache();
+    if (ccache) {
+      cableMap = ccache.map;
+      cableMeta = { updatedAt: ccache.updatedAt, hotCount: ccache.hotCount || 0, jointCount: ccache.jointCount || 0 };
+    }
+    renderCableUI();
+    if (spareUrlInput) spareUrlInput.value = getSpareUrl();
+    const scache = loadSpareCache();
+    if (scache) {
+      spareItems = scache.items;
+      spareMeta = { updatedAt: scache.updatedAt };
+    }
+    setSpareUrlState();
+    renderSpareStatus();
+    renderSpare();
+    let savedTab = 'single';
+    try { savedTab = sessionStorage.getItem('ppjt_active_tab') || 'single'; } catch {}
+    if (savedTab === 'batch' || savedTab === 'spare' || savedTab === 'single') switchTab(savedTab);
+  }
+
   rebuildIndex();
   renderMeta();
   updateSingle();
   restoreStoredUpload();
+  initSheetsUI();
 })();
 </script>
 <script>
