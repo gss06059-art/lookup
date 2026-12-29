@@ -1852,7 +1852,8 @@
 
   // ===== 기능 B: SPARE 시트 (평택 자산센터) =====
   const SPARE_URL_KEY = 'ppjt_spare_sheet_url';
-  const SPARE_CACHE_KEY = 'ppjt_spare_cache_v1';
+  const SPARE_CACHE_KEY = 'ppjt_spare_cache_v2';
+  const SPARE_OLD_CACHE_KEY = 'ppjt_spare_cache_v1';
   const SPARE_TABS = ['MEMORY', 'FOUNDRY', 'ACC'];
   let spareItems = [];
   let spareMeta = null;
@@ -1887,7 +1888,97 @@
   function saveSpareCache() {
     try {
       localStorage.setItem(SPARE_CACHE_KEY, JSON.stringify({ updatedAt: spareMeta.updatedAt, items: spareItems }));
+      localStorage.removeItem(SPARE_OLD_CACHE_KEY);   // gviz CSV 시절 캐시(v1)는 비워 둠
     } catch {}
+  }
+  // 원본 .xlsx 내보내기 — gviz CSV는 숫자/날짜 열에 섞인 글자를 빈칸으로 지워 버려서
+  // 시트 원본을 SheetJS로 직접 읽어요. (시트 ID·URL은 사용자가 넣은 값만 사용, 코드에 하드코딩 없음)
+  function xlsxExportUrl(sheetId) {
+    return 'https://docs.google.com/spreadsheets/d/' + sheetId + '/export?format=xlsx';
+  }
+  function fetchXlsxWithTimeout(url, timeoutMs) {
+    return new Promise(function(resolve, reject) {
+      let done = false;
+      let ctrl = null;
+      let timer = null;
+      function finish(ok, v) {
+        if (done) return;
+        done = true;
+        if (timer) clearTimeout(timer);
+        if (ok) resolve(v); else reject(v);
+      }
+      const opts = {};
+      if (typeof AbortController !== 'undefined') {
+        try { ctrl = new AbortController(); opts.signal = ctrl.signal; } catch {}
+      }
+      timer = setTimeout(function() {
+        try { if (ctrl) ctrl.abort(); } catch {}
+        finish(false, new Error('시간 초과 (인터넷 연결 확인)'));
+      }, timeoutMs || 30000);
+      fetch(url, opts).then(function(r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status + (r.status === 401 || r.status === 403 ? ' · 시트 공유 권한 확인' : ''));
+        const ct = (r.headers && r.headers.get ? (r.headers.get('content-type') || '') : '').toLowerCase();
+        if (ct && ct.indexOf('spreadsheet') < 0) throw new Error('시트 원본(.xlsx) 응답이 아니에요 · 공유 권한 확인');
+        return r.arrayBuffer();
+      }).then(function(buf) { finish(true, buf); }, function(e) { finish(false, e); });
+    });
+  }
+  // SheetJS의 sheet_to_json은 시트의 첫 사용 열부터 읽기 때문에(!ref 시작 열이 B인 시트가 있음) A열 기준으로 맞춰 줘요.
+  function sheetRowsFromXlsx(ws) {
+    if (!ws || !ws['!ref']) return [];
+    const rg = XLSX_LIB.utils.decode_range(ws['!ref']);
+    const raw = XLSX_LIB.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '', blankrows: true });
+    const colOff = rg.s.c || 0;
+    const rowOff = rg.s.r || 0;
+    const out = [];
+    for (let i = 0; i < rowOff; i++) out.push([]);
+    for (let i = 0; i < raw.length; i++) {
+      const src = raw[i] || [];
+      if (colOff > 0) {
+        const r = [];
+        for (let j = 0; j < colOff; j++) r.push('');
+        for (let j = 0; j < src.length; j++) r.push(src[j]);
+        out.push(r);
+      } else {
+        out.push(src);
+      }
+    }
+    return out;
+  }
+  function parseSpareWorkbook(buf) {
+    if (typeof XLSX_LIB === 'undefined' || !XLSX_LIB) throw new Error('xlsx.full.min.js가 로드되지 않았어요');
+    let wb = null;
+    try { wb = XLSX_LIB.read(new Uint8Array(buf), { type: 'array', cellDates: false }); }
+    catch (e) { throw new Error('엑셀 원본(.xlsx)을 해석하지 못했어요'); }
+    const byTab = {};
+    for (let i = 0; i < SPARE_TABS.length; i++) {
+      const tab = SPARE_TABS[i];
+      const ws = wb && wb.Sheets ? wb.Sheets[tab] : null;
+      byTab[tab] = ws ? sheetRowsFromXlsx(ws) : [];
+    }
+    return byTab;
+  }
+  function spareText(v) {
+    return String(v == null ? '' : v).replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+  function spareNumStr(v) {
+    const s = spareText(v).replace(/,/g, '');
+    if (!/^-?\d+(?:\.\d+)?$/.test(s)) return '';
+    const n = Number(s);
+    return isFinite(n) ? String(n) : '';
+  }
+  // 구역(zone)과 상세 위치(loc)를 중복 없이 한 줄로: loc이 이미 zone으로 시작하면 loc만, 아니면 "zone · loc"
+  function spareLocLine(zone, loc, zoneLoc, zoneNote) {
+    const z = spareText(zone);
+    let l = spareText(loc);
+    if (!l && zoneLoc) l = spareText(zoneLoc);
+    if (z && l) {
+      if (l.toUpperCase().indexOf(z.toUpperCase()) === 0) return l;
+      return z + ' · ' + l;
+    }
+    if (z) return zoneNote ? (z + ' · ' + spareText(zoneNote)) : z;
+    if (l) return l;
+    return spareText(zoneNote);
   }
   function spareTabCounts(items) {
     const c = { MEMORY: 0, FOUNDRY: 0, ACC: 0 };
@@ -1899,44 +1990,87 @@
     return c;
   }
   // 병합 셀 대응: 모델명/사업부/운영재고/현 재고 (MEMORY · FOUNDRY), 업체/Model (ACC)은 빈칸이면 직전 값 이어받음
-  function parseSpareTab(csvText, tab) {
-    const rows = parseCsv(csvText);
+  // D열(운영재고)에 숫자가 아닌 글자는 구역(zone) 라벨로 저장하고, J열(보관 위치)이 비면 그 구역을 위치로 보여 줘요.
+  function parseSpareTab(rows, tab) {
+    rows = rows || [];
     const items = [];
     if (tab === 'ACC') {
       const cur = { vendor: '', model: '', stockOp: '' };
       for (let i = 0; i < rows.length; i++) {
-        const r = rows[i];
+        const r = rows[i] || [];
         const b = ccell(r, 1), c = ccell(r, 2), d = ccell(r, 3), sn = ccell(r, 4), f = ccell(r, 5), g = ccell(r, 6);
         if (sn.toUpperCase() === 'S/N') continue;                      // 헤더 행
         if (!sn && b && !c && !d && !g) continue;                       // 안내문구 행 (PCS 자산센터 보관중 등)
-        if (b) cur.vendor = b;                                          // 업체
-        if (c) cur.model = c;                                           // Model
-        if (d) cur.stockOp = d;                                         // 운영수량 (병합 셀: 빈칸이면 이어받음)
+        if (b) cur.vendor = spareText(b);                               // 업체
+        if (c) cur.model = spareText(c);                                // Model
+        if (d) cur.stockOp = spareText(d);                              // 운영수량 (병합 셀: 빈칸이면 이어받음)
         if (!sn) continue;                                              // S/N 없는 행은 그룹 값만 갱신
-        items.push({ tab: 'ACC', vendor: cur.vendor, modelName: cur.vendor, model: cur.model, stockOp: cur.stockOp, stockNow: '', sn: sn, inWho: '', inDate: f, loc: '', note: g });
+        items.push({ tab: 'ACC', vendor: cur.vendor, modelName: cur.vendor, model: cur.model, stockOp: cur.stockOp, stockNow: '', sn: spareText(sn), inWho: '', inDate: spareText(f), loc: '', zone: '', note: g });
       }
       return items;
     }
-    const cur = { modelName: '', dept: tab, stockOp: '', stockNow: '' };
+    const cur = { modelName: '', dept: tab, stockOp: '', stockNow: '', zone: '', zoneLoc: '', zoneNote: '' };
+    let opLocked = false;    // 모델 헤더 행에 숫자가 있으면 그 모델의 운영재고로 고정 — 아래 구역별 소계로 덮어쓰지 않음
+    let nowLocked = false;
     for (let i = 0; i < rows.length; i++) {
-      const r = rows[i];
+      const r = rows[i] || [];
       const b = ccell(r, 1), c = ccell(r, 2), d = ccell(r, 3), e = ccell(r, 4), f = ccell(r, 5), sn = ccell(r, 6);
       if (sn.toUpperCase() === 'S/N' || ((b === '모델명' || b.toUpperCase() === 'MODEL') && c === '사업부')) continue;   // 헤더 행
       if (!sn && b && !c && !d && !e && !f) continue;                 // 안내문구 행 (반출증 요청시… 등)
-      if (b) cur.modelName = b;
-      if (c) cur.dept = c;
-      if (d) cur.stockOp = d;
-      if (e) cur.stockNow = e;
-      if (!sn) continue;
-      items.push({ tab: tab, dept: cur.dept || tab, modelName: cur.modelName, model: f, stockOp: cur.stockOp, stockNow: cur.stockNow, sn: sn, inWho: ccell(r, 7), inDate: ccell(r, 8), loc: ccell(r, 9), note: ccell(r, 10) });
+      const newModel = !!b;
+      if (newModel) {
+        cur.modelName = spareText(b);
+        cur.stockOp = '';
+        cur.stockNow = '';
+        cur.zone = '';
+        cur.zoneLoc = '';
+        cur.zoneNote = '';
+        opLocked = false;
+        nowLocked = false;
+      }
+      if (c) cur.dept = spareText(c);
+      const dNum = d ? spareNumStr(d) : '';
+      const eNum = e ? spareNumStr(e) : '';
+      if (d) {
+        if (dNum !== '') {
+          if (newModel) { cur.stockOp = dNum; opLocked = true; }
+          else if (!opLocked && cur.stockOp === '') cur.stockOp = dNum;    // 헤더에 합계가 없는 모델은 첫 숫자를 모델 합계로
+        } else {
+          cur.zone = spareText(d);                                         // 구역(위치) 라벨
+          cur.zoneLoc = '';
+          cur.zoneNote = '';
+        }
+      }
+      if (e) {
+        if (eNum !== '') {
+          if (newModel) { cur.stockNow = eNum; nowLocked = true; }
+          else if (!nowLocked && cur.stockNow === '') cur.stockNow = eNum;
+        } else {
+          cur.zoneNote = spareText(e);                                     // 현 재고 칸에 적힌 구역 메모(텍스트)
+        }
+      }
+      const locRaw = ccell(r, 9);
+      if (!sn) {
+        if (locRaw) cur.zoneLoc = spareText(locRaw);   // 구역 행에 함께 적힌 상세 위치
+        continue;
+      }
+      items.push({
+        tab: tab, dept: cur.dept || tab,
+        modelName: cur.modelName, model: spareText(f),
+        stockOp: cur.stockOp, stockNow: cur.stockNow,
+        sn: spareText(sn), inWho: spareText(ccell(r, 7)), inDate: spareText(ccell(r, 8)),
+        loc: spareLocLine(cur.zone, locRaw, cur.zoneLoc, cur.zoneNote),
+        zone: cur.zone,
+        note: ccell(r, 10)
+      });
     }
     return items;
   }
-  function parseSpareAll(csvByTab) {
+  function parseSpareAll(rowsByTab) {
     const items = [];
     for (let i = 0; i < SPARE_TABS.length; i++) {
       const tab = SPARE_TABS[i];
-      const part = parseSpareTab(csvByTab[tab] || '', tab);
+      const part = parseSpareTab(rowsByTab[tab] || [], tab);
       for (let j = 0; j < part.length; j++) items.push(part[j]);
     }
     return items;
@@ -1990,7 +2124,7 @@
       const it = spareItems[i];
       if (spareDeptFilter !== 'ALL' && it.tab !== spareDeptFilter) continue;
       if (q) {
-        const blob = [it.sn, it.modelName, it.model, it.vendor, it.loc, it.inWho, it.note, it.inDate, it.tab].join(' ').toUpperCase().replace(/\s+/g, '');
+        const blob = [it.sn, it.modelName, it.model, it.vendor, it.zone, it.loc, it.inWho, it.note, it.inDate, it.tab].join(' ').toUpperCase().replace(/\s+/g, '');
         if (blob.indexOf(q) < 0) continue;
       }
       filtered.push(it);
@@ -2054,12 +2188,11 @@
     try { localStorage.setItem(SPARE_URL_KEY, url); } catch {}
     spareBusy = true;
     setSpareUrlState();
-    if (spareUrlStatus) spareUrlStatus.textContent = '구글 시트에서 MEMORY · FOUNDRY · ACC 불러오는 중…';
-    Promise.all(SPARE_TABS.map(function(t) { return fetchTextWithTimeout(gvizCsvUrl(id, t)); })).then(function(list) {
+    if (spareUrlStatus) spareUrlStatus.textContent = '구글 시트 원본(.xlsx)에서 MEMORY · FOUNDRY · ACC 불러오는 중…';
+    fetchXlsxWithTimeout(xlsxExportUrl(id)).then(function(buf) {
       spareBusy = false;
       try {
-        const byTab = {};
-        for (let i = 0; i < SPARE_TABS.length; i++) byTab[SPARE_TABS[i]] = list[i];
+        const byTab = parseSpareWorkbook(buf);
         const items = parseSpareAll(byTab);
         if (!items.length) throw new Error('시트에서 MEMORY · FOUNDRY · ACC 항목을 찾지 못했어요');
         spareItems = items;
@@ -2080,7 +2213,7 @@
     });
   }
   function resetSpare() {
-    try { localStorage.removeItem(SPARE_URL_KEY); localStorage.removeItem(SPARE_CACHE_KEY); } catch {}
+    try { localStorage.removeItem(SPARE_URL_KEY); localStorage.removeItem(SPARE_CACHE_KEY); localStorage.removeItem(SPARE_OLD_CACHE_KEY); } catch {}
     spareItems = [];
     spareMeta = null;
     spareBusy = false;
@@ -2256,6 +2389,7 @@
     }
     renderCableUI();
     if (spareUrlInput) spareUrlInput.value = getSpareUrl();
+    try { localStorage.removeItem(SPARE_OLD_CACHE_KEY); } catch {}
     const scache = loadSpareCache();
     if (scache) {
       spareItems = scache.items;
