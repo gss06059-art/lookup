@@ -1455,7 +1455,9 @@
   }
   function formatOutput(rec, extra) {
     const base = rec.slice(0, 5).join('\n');
-    return (extra && extra.length) ? base + '\n' + extra.join('\n') : base;
+    // rec[6] = 셋업/턴온/가동 꼬리 (이 업데이트 전 기기에 저장된 기록에는 없어서 그때는 그냥 생략)
+    const tail = (rec.length > 6 && rec[6]) ? '\n' + rec[6] : '';
+    return base + tail + ((extra && extra.length) ? '\n' + extra.join('\n') : '');
   }
   function renderResult(key, extra, pumpMode) {
     const hasBooster = Boolean(BOOSTER[key]);
@@ -2447,6 +2449,43 @@
       const n = parseFloat(String(cell.v));
       return isNaN(n) ? NaN : n;
     }
+    function pad2(n) { return String(n).padStart(2, '0'); }
+    const date1904 = !!(wb.Workbook && wb.Workbook.WBProps && wb.Workbook.WBProps.date1904);
+    // 셋업/TURN-ON 날짜 셀 → YYYY-MM-DD (엑셀 serial 숫자·Date·문자열 모두 처리, 빈 칸·엑셀 오류는 '-')
+    function dateAt(r, c) {
+      const cell = cellAt(r, c);
+      if (!cell || cell.v == null || cell.t === 'e') return '-';
+      const v = cell.v;
+      if (v instanceof Date) {
+        if (isNaN(v)) return '-';
+        return `${v.getFullYear()}-${pad2(v.getMonth() + 1)}-${pad2(v.getDate())}`;
+      }
+      if (typeof v === 'number') {
+        if (!(v > 1)) return '-';
+        if (v < 100000 && XLSX_LIB.SSF && XLSX_LIB.SSF.parse_date_code) {
+          try {
+            const dc = XLSX_LIB.SSF.parse_date_code(date1904 ? v + 1462 : v);
+            if (dc && dc.y) return `${dc.y}-${pad2(dc.m)}-${pad2(dc.d)}`;
+          } catch {}
+        }
+        return String(v);
+      }
+      const s = String(v).replace(/\u00a0/g, ' ').trim();
+      if (!s || s === '-' || /^#/.test(s) || /^(NA|N\/A)$/i.test(s)) return '-';
+      let m = s.match(/^(\d{4})[-./](\d{1,2})[-./](\d{1,2})/);
+      if (m) return `${m[1]}-${pad2(parseInt(m[2], 10))}-${pad2(parseInt(m[3], 10))}`;
+      m = s.match(/^(\d{2})[-./](\d{1,2})[-./](\d{1,2})/);
+      if (m) return `20${m[1]}-${pad2(parseInt(m[2], 10))}-${pad2(parseInt(m[3], 10))}`;
+      return s; // '확인중', 'TURN-ON 대기중' 같은 상태 문구는 그대로 표시
+    }
+    // 엑셀 오류 셀(#VALUE! 등)은 SheetJS에서 오류 코드 숫자(예: 15)로 들어오므로 '-' 처리
+    function orDashCell(r, c) {
+      const cell = cellAt(r, c);
+      if (!cell || cell.v == null || cell.t === 'e') return '-';
+      let s = (typeof cell.v === 'number') ? String(cell.v) : String(cell.v).replace(/\u00a0/g, ' ').trim();
+      if (!s || s === '-' || /^#/.test(s) || /^(NA|N\/A)$/i.test(s)) return '-';
+      return s;
+    }
     // 헤더 맵
     const H = {};
     for (let c = range.s.c; c <= range.e.c; c++) {
@@ -2481,6 +2520,8 @@
       model: colOf(['MODEL'], 27),
       dmodel: colOf(['세부 MODEL', '세부MODEL'], 28),
       serial: colOf(['SERIAL-NO'], 29),
+      setup: colOf(['SET-UP일(납품일)', 'SET-UP일'], 30),
+      turn: colOf(['TURN-ON', 'TURNON'], 31),
       mtbf: colOf(['가동MTBF'], 36),
       issue: colOf(['교체 및 작업 사유/ ISSUE', '교체및작업사유/ISSUE'], 38),
       note: colOf(['비고(COS 공정 표시)'], 39),
@@ -2525,7 +2566,8 @@
         textAt(r, C.note)
       ];
       const isHot = /HOT\s*GUN/i.test(rec[5]) || /HOT\s*GUN/i.test(rec[6]);
-      const entry = { rec: rec, d: dnum, mtbf: mtbf, isHot: isHot };
+      const tail = `셋업 ${dateAt(r, C.setup)}\n턴온 ${dateAt(r, C.turn)}\n가동 ${orDashCell(r, C.mtbf)}`;
+      const entry = { rec: rec, d: dnum, mtbf: mtbf, isHot: isHot, tail: tail };
       if (!isRed) {
         const b = g.bestW;
         if (!b || entry.d > b.d || (entry.d === b.d && entry.mtbf >= b.mtbf)) g.bestW = entry;
@@ -2544,6 +2586,8 @@
       if (flag) redFlagged++;
       const rec = use.rec.slice(0, 5);
       if (flag) rec.push(1);
+      // rec[5] = 빨간 글씨 플래그, rec[6] = 셋업/턴온/가동 3줄 꼬리 (이 업데이트 전 저장 기록에는 없음)
+      if (use.tail) { if (rec.length < 6) rec[5] = 0; rec[6] = use.tail; }
       if (g.pt === 'BOOSTER') booster[g.key] = rec;
       else items[g.key] = rec;
       if (g.hasWhite && use.isHot && hot_gun.indexOf(g.key) < 0) hot_gun.push(g.key);
