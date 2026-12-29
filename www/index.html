@@ -4,6 +4,15 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>평택 설비 호기 조회</title>
+<meta name="theme-color" content="#F6F7F9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101114" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="평택 설비조회">
+<link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
 <style>
   :root {
     --ground: #F6F7F9;
@@ -317,6 +326,18 @@
     padding: 0 2px;
     line-height: 1.45;
   }
+  /* iOS Safari에서도 파일 선택기가 열리도록 화면 밖에만 숨겨 둠 */
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
 </style>
 </head>
 <body>
@@ -328,7 +349,7 @@
       <div class="upload-note" id="uploadNote" style="display:none;"></div>
     </div>
     <label class="update-link" id="xlsxLabel" for="xlsxFile" role="button">일보 엑셀 올리기</label>
-    <input type="file" id="xlsxFile" accept=".xlsx,.xlsm,.xls" style="display:none">
+    <input type="file" id="xlsxFile" class="sr-only" tabindex="-1" aria-hidden="true" accept=".xlsx,.xlsm,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,application/vnd.ms-excel.sheet.macroEnabled.12">
   </header>
 
   <section class="card search-box">
@@ -1373,6 +1394,20 @@
   renderMeta();
   updateSingle();
   restoreStoredUpload();
+})();
+</script>
+<script>
+// PWA 서비스워커 등록 — GitHub Pages(https) 또는 localhost 웹에서만, Capacitor 네이티브 APK에서는 등록하지 않음
+(function() {
+  if (!('serviceWorker' in navigator)) return;
+  if (window.Capacitor) return;
+  var proto = location.protocol;
+  var host = location.hostname;
+  var isLocalhost = host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
+  if (!(proto === 'https:' || (proto === 'http:' && isLocalhost))) return;
+  window.addEventListener('load', function() {
+    navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' }).catch(function() {});
+  });
 })();
 </script>
 </body>
