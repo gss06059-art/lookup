@@ -365,21 +365,23 @@
   /* 탭 */
   .tabs {
     display: grid;
-    grid-template-columns: 1fr 1fr 1fr;
-    gap: 6px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 5px;
     background: var(--card);
     padding: 5px;
     border-radius: 14px;
   }
   .tab-btn {
     min-height: 44px;
+    padding: 0 4px;
     border: none;
     border-radius: 10px;
     background: transparent;
     color: var(--quiet);
     font-family: inherit;
-    font-size: 15px;
+    font-size: 14px;
     font-weight: 600;
+    white-space: nowrap;
     cursor: pointer;
     transition: background 150ms ease-out, color 150ms ease-out, transform 120ms ease-out;
   }
@@ -438,6 +440,29 @@
   .ghost-btn:active { transform: scale(0.98); }
   .chip.active { background: var(--key); color: var(--on-key); }
   textarea.batch-input { min-height: 160px; max-height: 360px; padding: 14px; }
+  /* 인폼 변환 */
+  .inform-field { display: flex; flex-direction: column; gap: 6px; }
+  .inform-label { font-size: 12.5px; font-weight: 600; color: var(--quiet); padding: 0 2px; }
+  .inform-input {
+    width: 100%;
+    min-height: 44px;
+    border: none;
+    border-radius: 12px;
+    background: var(--fill);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 16px;
+    padding: 10px 14px;
+    outline: none;
+    transition: box-shadow 150ms ease-out;
+  }
+  .inform-input::placeholder { color: var(--faint); }
+  .inform-input:focus { box-shadow: 0 0 0 2px var(--key); }
+  .inform-actions { display: flex; flex-direction: column; gap: 8px; }
+  .inform-actions .primary-btn { min-height: 50px; }
+  .inform-result-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .inform-result-label { font-size: 13px; font-weight: 700; color: var(--quiet); }
+  pre.inform-pre { margin: 0; font-family: Pretendard, system-ui, -apple-system, sans-serif; }
   /* SPARE 목록 */
   .spare-row { align-items: flex-start !important; cursor: default !important; }
   .spare-left { min-width: 0; flex: 1; }
@@ -462,6 +487,7 @@
   <nav class="tabs" role="tablist">
     <button type="button" class="tab-btn active" id="tabSingle" role="tab" aria-selected="true">호기 조회</button>
     <button type="button" class="tab-btn" id="tabBatch" role="tab" aria-selected="false">하루 작업</button>
+    <button type="button" class="tab-btn" id="tabInform" role="tab" aria-selected="false">인폼 변환</button>
     <button type="button" class="tab-btn" id="tabSpare" role="tab" aria-selected="false">SPARE</button>
   </nav>
 
@@ -514,7 +540,30 @@
     <div id="batchResult"></div>
   </section>
 
-  <!-- TAB 3: SPARE -->
+  <!-- TAB 3: 인폼 변환 -->
+  <section class="panel" id="panelInform">
+    <div class="card search-box">
+      <div class="inform-field">
+        <label class="inform-label" for="informSwing">오늘 스윙자</label>
+        <input type="text" id="informSwing" class="inform-input" placeholder="예: 홍길동 김철수" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+      </div>
+      <textarea id="informInput" class="batch-input" placeholder="카톡 인폼을 그대로 붙여 넣으세요.&#10;예) 트랩교체 방치압 측정&#10;예) P1-A&#10;예) 홍길동님.12345&#10;예) 17:30" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
+      <div class="inform-actions">
+        <button type="button" class="primary-btn" id="informTrapBtn">방치압 데이터 만들기</button>
+        <button type="button" class="primary-btn" id="informPmBtn">PM 데이터 만들기</button>
+      </div>
+      <div class="chips" style="gap:6px;">
+        <button type="button" class="chip active" id="informMeasureBtn" aria-pressed="true" style="min-height:36px;font-size:12px;">측정후기입 붙이기 (방치압)</button>
+      </div>
+      <div class="btn-row">
+        <div class="hint" id="informHint" style="padding:0;">일보 엑셀을 올린 뒤 인폼을 붙여 넣고 버튼을 눌러 주세요.</div>
+        <button type="button" class="ghost-btn" id="informClearBtn" style="min-height:36px;padding:0 14px;font-size:13px;">지우기</button>
+      </div>
+    </div>
+    <div id="informResult"></div>
+  </section>
+
+  <!-- TAB 4: SPARE -->
   <section class="panel" id="panelSpare">
     <details class="url-box" id="spareUrlBox">
       <summary>
@@ -567,6 +616,8 @@
   let KEYS = [];
   let KEY_INDEX = {};
   let FLAT_INDEX = {};
+  let ALIAS_INDEX = {};   // 'A -> B' 이름 변경 호기의 화살표 뒤 새 설비ID → 실제 키
+  let ALIAS_FLAT = {};
   let SEARCH = [];
   let uploadMeta = null;
   let lastResult = null;
@@ -608,10 +659,28 @@
     return t.replace(/가동[^\n]*$/, '가동 ' + liveMtbfText(liveTurn));
   }
 
+  // 'A -> B' / 'A → B' 이름 변경 설비ID에서 화살표 뒤쪽(새 설비ID)을 보조 별칭으로 뽑는다 (기존 A로 찾는 것은 그대로 유지)
+  function arrowAliases(key) {
+    const s = String(key == null ? '' : key).replace(/\s+/g, ' ').trim();
+    if (!/(?:->|→)/.test(s)) return [];
+    const parts = s.split(/\s*(?:->|→)\s*/);
+    const out = [];
+    for (let i = 1; i < parts.length; i++) {
+      const tail = parts[i].trim();
+      if (!tail) continue;
+      const cleaned = tail.replace(/호기\s*변경/g, ' ').replace(/\s+/g, ' ').trim();
+      if (cleaned) out.push(cleaned);
+      if (tail !== cleaned) out.push(tail);
+    }
+    return out;
+  }
+
   function rebuildIndex() {
     KEYS = Object.keys(ITEMS);
     KEY_INDEX = {};
     FLAT_INDEX = {};
+    ALIAS_INDEX = {};
+    ALIAS_FLAT = {};
     SEARCH = [];
     for (let i = 0; i < KEYS.length; i++) {
       const k = KEYS[i];
@@ -623,11 +692,28 @@
       const prevN = KEY_INDEX[nk0], prevF = FLAT_INDEX[fk0];
       if (prevN === undefined || (isRedRec(ITEMS[prevN]) && !isRedRec(rec))) KEY_INDEX[nk0] = k;
       if (prevF === undefined || (isRedRec(ITEMS[prevF]) && !isRedRec(rec))) FLAT_INDEX[fk0] = k;
+      const aliases = arrowAliases(k);
+      const an = [], af = [];
+      for (let ai = 0; ai < aliases.length; ai++) {
+        const an0 = normText(aliases[ai]), af0 = flatKey(aliases[ai]);
+        if (an0 && an.indexOf(an0) < 0) {
+          an.push(an0);
+          const pa = ALIAS_INDEX[an0];
+          if (pa === undefined || (isRedRec(ITEMS[pa]) && !isRedRec(rec))) ALIAS_INDEX[an0] = k;
+        }
+        if (af0 && af.indexOf(af0) < 0) {
+          af.push(af0);
+          const pf = ALIAS_FLAT[af0];
+          if (pf === undefined || (isRedRec(ITEMS[pf]) && !isRedRec(rec))) ALIAS_FLAT[af0] = k;
+        }
+      }
       const blob = normText([rec[0], rec[1], rec[2], rec[3], rec[4]].join(' '));
       SEARCH.push({
         k: k,
         nk: normText(k),
         fk: flatKey(k),
+        an: an,
+        af: af,
         blob: blob,
         red: rec[7] === 1 || rec[7] === true,
         type: rec[6] || ''
@@ -801,17 +887,22 @@
     if (KEY_INDEX[q]) return KEY_INDEX[q];
     const fq = flatKey(line);
     if (fq && FLAT_INDEX[fq]) return FLAT_INDEX[fq];
+    // 'A -> B' 이름 변경 호기는 화살표 뒤 새 설비ID로도 찾는다
+    if (ALIAS_INDEX[q]) return ALIAS_INDEX[q];
+    if (fq && ALIAS_FLAT[fq]) return ALIAS_FLAT[fq];
     // ABCD1234-1 → ABCD1234-PM1
     let m = q.match(/^(.+?)-(\d{1,2})$/);
     if (m) {
       const cand = `${m[1]}-PM${parseInt(m[2], 10)}`;
       if (KEY_INDEX[cand]) return KEY_INDEX[cand];
+      if (ALIAS_INDEX[cand]) return ALIAS_INDEX[cand];
     }
     // ABCD12341 같은 붙여쓰기 변형도 시도
     m = q.match(/^(.+?)-?(\d{1,2})$/);
     if (m) {
       const cand = `${m[1]}-PM${parseInt(m[2], 10)}`;
       if (KEY_INDEX[cand]) return KEY_INDEX[cand];
+      if (ALIAS_INDEX[cand]) return ALIAS_INDEX[cand];
     }
     return null;
   }
@@ -823,7 +914,9 @@
     const red = [];
     for (let i = 0; i < SEARCH.length; i++) {
       const s = SEARCH[i];
-      const hit = s.nk.startsWith(q) || (fq && s.fk.startsWith(fq));
+      let hit = s.nk.startsWith(q) || (fq && s.fk.startsWith(fq));
+      if (!hit && s.an && s.an.length) hit = s.an.some(function(a) { return a.startsWith(q); });
+      if (!hit && fq && s.af && s.af.length) hit = s.af.some(function(a) { return a.startsWith(fq); });
       if (!hit) continue;
       if (s.red) {
         if (red.length < 40) red.push(s.k);
@@ -1723,12 +1816,14 @@
   // ===== 탭 전환 =====
   const tabSingle = document.getElementById('tabSingle');
   const tabBatch = document.getElementById('tabBatch');
+  const tabInform = document.getElementById('tabInform');
   const tabSpare = document.getElementById('tabSpare');
   const panelSingle = document.getElementById('panelSingle');
   const panelBatch = document.getElementById('panelBatch');
+  const panelInform = document.getElementById('panelInform');
   const panelSpare = document.getElementById('panelSpare');
   function switchTab(which) {
-    [['single', tabSingle, panelSingle], ['batch', tabBatch, panelBatch], ['spare', tabSpare, panelSpare]].forEach(function(item) {
+    [['single', tabSingle, panelSingle], ['batch', tabBatch, panelBatch], ['inform', tabInform, panelInform], ['spare', tabSpare, panelSpare]].forEach(function(item) {
       const on = item[0] === which;
       if (item[1]) {
         item[1].classList.toggle('active', on);
@@ -1740,6 +1835,7 @@
   }
   if (tabSingle) tabSingle.addEventListener('click', () => switchTab('single'));
   if (tabBatch) tabBatch.addEventListener('click', () => switchTab('batch'));
+  if (tabInform) tabInform.addEventListener('click', () => switchTab('inform'));
   if (tabSpare) tabSpare.addEventListener('click', () => switchTab('spare'));
 
   // ===== 공통: 작은 DOM 헬퍼 · RFC-4180 CSV 파서 · 구글 시트 gviz CSV =====
@@ -2401,14 +2497,20 @@
     BY_EQ = {};
     for (let i = 0; i < KEYS.length; i++) {
       const k = KEYS[i];
-      const nk = k.toUpperCase().replace(/\s+/g, '');
-      // '-' 뿐 아니라 '_'·'/'·',' 앞부분도 접두 토큰으로 등록 (GCS 호기처럼 '_'가 들어간 이름도 토큰으로 찾게)
-      for (let pos = 1; pos < nk.length; pos++) {
-        const c = nk.charAt(pos);
-        if (c === '-' || c === '_' || c === '/' || c === ',' || c === '.') {
-          const pref = nk.slice(0, pos);
-          if (!BY_EQ[pref]) BY_EQ[pref] = [];
-          if (BY_EQ[pref].indexOf(k) < 0) BY_EQ[pref].push(k);
+      // 'A -> B' 이름 변경 호기는 화살표 뒤 새 설비ID도 접두 토큰으로 등록 (기존 A도 그대로)
+      const names = [k.toUpperCase().replace(/\s+/g, '')];
+      const al = arrowAliases(k);
+      for (let a = 0; a < al.length; a++) names.push(al[a].toUpperCase().replace(/\s+/g, ''));
+      for (let ni = 0; ni < names.length; ni++) {
+        const nk = names[ni];
+        // '-' 뿐 아니라 '_'·'/'·',' 앞부분도 접두 토큰으로 등록 (GCS 호기처럼 '_'가 들어간 이름도 토큰으로 찾게)
+        for (let pos = 1; pos < nk.length; pos++) {
+          const c = nk.charAt(pos);
+          if (c === '-' || c === '_' || c === '/' || c === ',' || c === '.') {
+            const pref = nk.slice(0, pos);
+            if (!BY_EQ[pref]) BY_EQ[pref] = [];
+            if (BY_EQ[pref].indexOf(k) < 0) BY_EQ[pref].push(k);
+          }
         }
       }
     }
@@ -2433,18 +2535,36 @@
       for (let i = 0; i < sorted.length; i++) {
         const kf = flatKey(sorted[i]);
         if (kf && lineFlat.indexOf(kf) >= 0) return sorted[i];
+        const al = arrowAliases(sorted[i]);
+        for (let ai = 0; ai < al.length; ai++) {
+          const af = flatKey(al[ai]);
+          if (af && lineFlat.indexOf(af) >= 0) return sorted[i];
+        }
       }
       // 2) C/H만 따로 적힌 경우 (여러 챔버가 있는 호기)
       if (group.length > 1) {
         let best = null, bestLen = 0, bestCount = 0;
         for (let i = 0; i < group.length; i++) {
-          const kc = group[i].toUpperCase().replace(/\s+/g, '');
-          const sep = kc.charAt(tok.length);
-          if (kc.indexOf(tok) !== 0 || (sep !== '-' && sep !== '_' && sep !== '/')) continue;
-          const chFlat = flatKey(kc.slice(tok.length + 1));
-          if (!chFlat || lineFlat.indexOf(chFlat) < 0) continue;
-          if (chFlat.length > bestLen) { best = group[i]; bestLen = chFlat.length; bestCount = 1; }
-          else if (chFlat.length === bestLen) bestCount++;
+          // 'A -> B' 호기는 화살표 뒤 새 설비ID(B-PM1)로도 챔버를 가리게 한다
+          const candNames = [group[i].toUpperCase().replace(/\s+/g, '')];
+          const als = arrowAliases(group[i]);
+          for (let ai = 0; ai < als.length; ai++) candNames.push(als[ai].toUpperCase().replace(/\s+/g, ''));
+          for (let ni = 0; ni < candNames.length; ni++) {
+            const kc = candNames[ni];
+            const sep = kc.charAt(tok.length);
+            if (kc.indexOf(tok) !== 0 || (sep !== '-' && sep !== '_' && sep !== '/')) continue;
+            const chFlat = flatKey(kc.slice(tok.length + 1));
+            if (!chFlat) continue;
+            let hit = lineFlat.indexOf(chFlat) >= 0;
+            if (!hit) {
+              // 숫자 챔버 -1~-4 를 PM1~PM4 로 매칭 폴백 (예: ABCD1234-1 → ABCD1234-PM1)
+              const pm = /^PM(\d{1,2})$/.exec(chFlat);
+              if (pm) hit = lineFlat.indexOf(tok + pm[1]) >= 0;
+            }
+            if (!hit) continue;
+            if (chFlat.length > bestLen) { best = group[i]; bestLen = chFlat.length; bestCount = 1; }
+            else if (chFlat.length === bestLen && best !== group[i]) bestCount++;
+          }
         }
         if (best && bestCount === 1) return best;
       }
@@ -2527,6 +2647,491 @@
     if (batchInput) batchInput.focus();
   });
 
+  // ===== 인폼 변환 (방치압 · PM) =====
+  const informSwingEl = document.getElementById('informSwing');
+  const informInputEl = document.getElementById('informInput');
+  const informResultEl = document.getElementById('informResult');
+  const informTrapBtn = document.getElementById('informTrapBtn');
+  const informPmBtn = document.getElementById('informPmBtn');
+  const informMeasureBtn = document.getElementById('informMeasureBtn');
+  const informClearBtn = document.getElementById('informClearBtn');
+  const SWING_KEY = 'ppjt_today_swing';
+  let informMeasureOn = true;   // 방치압: 측정후기입 자동 부착
+  let informLastKind = null;    // 'trap' | 'pm'
+
+  function getInformSwing() { return informSwingEl ? String(informSwingEl.value || '').trim() : ''; }
+  function loadInformSwing() {
+    try {
+      const v = localStorage.getItem(SWING_KEY);
+      if (v != null && informSwingEl) informSwingEl.value = v;
+    } catch {}
+  }
+  function saveInformSwing() {
+    try { localStorage.setItem(SWING_KEY, String(informSwingEl ? informSwingEl.value || '' : '')); } catch {}
+  }
+
+  function fmtHm(h, m) { return pad2(h) + ':' + pad2(m); }
+  function addHourFmt(h, m) { return fmtHm((h + 1) % 24, m); }
+  // '17:30' → '17:30-18:30' · '17:30~19:00' → '17:30-19:00' · '14일 10시' → '10:00-11:00' · '23:30' → '23:30-00:30'
+  function parseClockLine(raw) {
+    const s = String(raw == null ? '' : raw).replace(/\u00a0/g, ' ').trim();
+    if (!s) return '';
+    const rest = s.replace(/^\d{1,2}\s*일\s*/, '').trim();
+    let m = /^(\d{1,2}):(\d{2})\s*(?:[-~–—]\s*(\d{1,2}):(\d{2}))?$/.exec(rest);
+    if (m) {
+      const h1 = parseInt(m[1], 10), m1 = parseInt(m[2], 10);
+      if (h1 > 23 || m1 > 59) return '';
+      if (m[3] != null) {
+        const h2 = parseInt(m[3], 10), m2 = parseInt(m[4], 10);
+        if (h2 > 23 || m2 > 59) return '';
+        return fmtHm(h1, m1) + '-' + fmtHm(h2, m2);
+      }
+      return fmtHm(h1, m1) + '-' + addHourFmt(h1, m1);
+    }
+    m = /^(\d{1,2})\s*시(?:\s*(\d{1,2})\s*분)?\s*(?:[-~–—]\s*(\d{1,2})\s*시(?:\s*(\d{1,2})\s*분)?)?$/.exec(rest);
+    if (m) {
+      const h1 = parseInt(m[1], 10), m1 = m[2] ? parseInt(m[2], 10) : 0;
+      if (h1 > 23 || m1 > 59) return '';
+      if (m[3] != null) {
+        const h2 = parseInt(m[3], 10), m2 = m[4] ? parseInt(m[4], 10) : 0;
+        if (h2 > 23 || m2 > 59) return '';
+        return fmtHm(h1, m1) + '-' + fmtHm(h2, m2);
+      }
+      return fmtHm(h1, m1) + '-' + addHourFmt(h1, m1);
+    }
+    return '';
+  }
+  function isStampLine(s) {
+    return /^\d{2,4}[-./]\d{1,2}[-./]\d{1,2}\s+\d{1,2}:\d{2}(?::\d{2})?$/.test(s);
+  }
+  // '홍길동님.12345' · '홍길동123456' · '김철수 01234' → { name, no }
+  function parseAssigneeLine(line) {
+    const raw = String(line == null ? '' : line).replace(/\u00a0/g, ' ').trim();
+    if (!raw || /^\d/.test(raw) || /\d{1,2}:\d{2}/.test(raw)) return null;
+    const s = raw.replace(/님/g, ' ').replace(/\s+/g, ' ').trim();
+    const m = /^([^\d]{1,20}?)[\s.,/_\-#:]*(\d{4,6})$/.exec(s);
+    if (!m) return null;
+    const name = m[1].replace(/[\s.,/_\-:#]+/g, ' ').trim();
+    if (!name || !/[가-힣]/.test(name)) return null;
+    if (/(작업|변경|요청|정기|가동전|인화|기술팀|무정지|미정|트랩교체|참관)/.test(name)) return null;
+    return { name: name, no: m[2] };
+  }
+
+  // 인폼의 호기 표기 → 시트 호기 키 (화살표 뒤 새 ID · '-1'→PM1 폴백 포함)
+  function informKeyCandidates(q) {
+    const out = [q];
+    const m = /^(.+?)-(\d{1,2})$/.exec(q);
+    if (m) out.push(m[1] + '-PM' + parseInt(m[2], 10));
+    const pm = /^(.+?)PM(\d)$/.exec(q);
+    if (pm) out.push(pm[1] + '-PM' + pm[2]);
+    if (!/-/.test(q) && /^[A-Z0-9]+$/.test(q)) {
+      for (let n = 1; n <= 2; n++) {
+        const tail = q.slice(-n), base = q.slice(0, -n);
+        if (n < q.length && /^\d+$/.test(tail) && /[A-Z]/.test(base)) out.push(base + '-PM' + parseInt(tail, 10));
+      }
+    }
+    return out;
+  }
+  function resolveInformKey(raw) {
+    const s = String(raw == null ? '' : raw).trim();
+    if (!s) return null;
+    const q = normText(s);
+    const fq = flatKey(s);
+    const cands = informKeyCandidates(q);
+    const hits = [];
+    function add(k) { if (k && ITEMS[k] && hits.indexOf(k) < 0) hits.push(k); }
+    for (let i = 0; i < cands.length; i++) {
+      if (KEY_INDEX[cands[i]]) add(KEY_INDEX[cands[i]]);
+      if (ALIAS_INDEX[cands[i]]) add(ALIAS_INDEX[cands[i]]);
+    }
+    if (fq) {
+      if (FLAT_INDEX[fq]) add(FLAT_INDEX[fq]);
+      if (ALIAS_FLAT[fq]) add(ALIAS_FLAT[fq]);
+    }
+    if (!hits.length) return null;
+    if (hits.length === 1) return hits[0];
+    // 일반(하얀) 글씨 우선 · DRY 우선
+    hits.sort(function(a, b) {
+      const ra = isRedRec(ITEMS[a]) ? 1 : 0, rb = isRedRec(ITEMS[b]) ? 1 : 0;
+      if (ra !== rb) return ra - rb;
+      const da = ITEMS[a][6] === 'DRY' ? 0 : 1, db = ITEMS[b][6] === 'DRY' ? 0 : 1;
+      if (da !== db) return da - db;
+      return a.length - b.length;
+    });
+    return hits[0];
+  }
+  function extractEquipCandidate(line) {
+    const raw = String(line == null ? '' : line).replace(/\u00a0/g, ' ').trim();
+    if (!raw) return null;
+    const s = raw.replace(/^\s*\d+\s*[.)]\s*/, '').trim();
+    let k = resolveInformKey(s);
+    if (k) return { key: k, text: s };
+    const toks = s.split(/\s+/).filter(Boolean);
+    for (let i = 0; i < toks.length; i++) {
+      const t = toks[i].replace(/[,;()\[\]]+$/g, '');
+      if (/^[A-Za-z0-9][A-Za-z0-9_\-/.,]*$/.test(t)) {
+        k = resolveInformKey(t);
+        if (k) return { key: k, text: t };
+      }
+      if (i + 1 < toks.length) {
+        const t2 = toks[i + 1].replace(/[,;()\[\]]+$/g, '');
+        if (/^(?:PM\s*[1-4]|[1-4])$/i.test(t2)) {
+          k = resolveInformKey(t + '-' + t2);
+          if (k) return { key: k, text: t + ' ' + t2 };
+        }
+      }
+    }
+    const re = /[A-Za-z][A-Za-z0-9_]*\s*(?:->|→)\s*[A-Za-z0-9_]+(?:[-/][A-Za-z0-9/]+|,[0-9]+)*/g;
+    let mm;
+    while ((mm = re.exec(s))) {
+      k = resolveInformKey(mm[0]);
+      if (k) return { key: k, text: mm[0] };
+    }
+    return null;
+  }
+  function splitInformBlocks(text) {
+    return String(text == null ? '' : text).replace(/\r/g, '').split(/\n\s*\n+/)
+      .map(function(b) { return b.split('\n').map(function(l) { return l.trim(); }).filter(Boolean); })
+      .filter(function(b) { return b.length; });
+  }
+
+  // 시트 레코드(rec[1] = 단지 / 라인 / 층수 / 기둥·BAY / TOOL MAKER / TOOL MODEL / 공정 / 세부공정) → 위치 줄 조각
+  function locPartsOf(rec) {
+    const parts = String(rec[1] == null ? '' : rec[1]).split(/\s+\/\s+/);
+    if (parts.length >= 8) {
+      return { danji: parts[0], line: parts[1], floor: parts[2], pillar: parts[3], maker: parts[4], tmodel: parts[5], proc: parts[6], pcs: parts.slice(7).join(' / ') };
+    }
+    if (parts.length >= 3) {
+      return { danji: '', line: parts[1] || '', floor: parts[2] || '', pillar: parts[3] || '', maker: parts[4] || '', tmodel: parts[5] || '', proc: parts[6] || '', pcs: parts[7] || '' };
+    }
+    return { danji: '', line: parts[0] || '', floor: '', pillar: '', maker: '', tmodel: '', proc: '', pcs: '' };
+  }
+  function locVal(v) {
+    const s = String(v == null ? '' : v).trim();
+    return (s && s !== '-') ? s : '';
+  }
+  function floorShort(v) {
+    const s = locVal(v);
+    if (!s) return '';
+    const m = /^(\d+F)\b/i.exec(s);
+    return m ? m[1] : s;
+  }
+  function pillarFirst(v) {
+    let s = locVal(v);
+    if (!s) return '';
+    s = s.replace(/^기둥\s*/, '').replace(/\s*·\s*BAY\s*/g, ' ').replace(/^BAY\s+/i, '');
+    const tok = s.split(/\s+/)[0] || '';
+    return tok === '-' ? '' : tok;
+  }
+  function pcsCompact(v) {
+    const s = locVal(v);
+    return s ? s.replace(/\s+/g, '') : '';
+  }
+  function joinLoc(arr) {
+    return arr.map(locVal).filter(Boolean).join(' ');
+  }
+  function tailPartsOf(rec) {
+    const t = tailWithLiveMtbf(rec[5], rec[8]) || '';
+    const setup = (/셋업\s+([^\n]+)/.exec(t) || [])[1] || '-';
+    const turn = (/턴온\s+([^\n]+)/.exec(t) || [])[1] || '-';
+    const mtbf = (/가동\s+([^\n]+)/.exec(t) || [])[1] || '-';
+    return { setup: setup.trim(), turn: turn.trim(), mtbf: mtbf.trim() };
+  }
+  function ymdDots(v, year4) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v == null ? '' : v).trim());
+    if (!m) return '-';
+    return year4 ? (m[1] + '.' + m[2] + '.' + m[3]) : (m[1].slice(2) + '.' + m[2] + '.' + m[3]);
+  }
+  function scMakerOf(rec) {
+    const m = /S\/C\s+(.+?)\s+\/\s+G\/V/i.exec(String(rec[4] == null ? '' : rec[4]));
+    const v = m ? m[1].trim() : '';
+    if (!v || v === '-' || v.toUpperCase() === 'N/A' || v.toUpperCase() === 'NA') return '';
+    return v;
+  }
+
+  // ----- 방치압(트랩교체) -----
+  function cleanWorkName(raw) {
+    const s = String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim();
+    const out = s.replace(/\s*측정\s*$/, '').trim();
+    return out || s;
+  }
+  function parseTrapEntries(text) {
+    const entries = [];
+    const blocks = splitInformBlocks(text);
+    for (let bi = 0; bi < blocks.length; bi++) {
+      const lines = blocks[bi];
+      const cls = lines.map(function(line) {
+        const raw = String(line || '').trim();
+        if (!raw) return { kind: 'blank' };
+        if (/^[ㅡ\-_=*\s]+$/.test(raw)) return { kind: 'ignore' };
+        if (isStampLine(raw)) return { kind: 'ignore' };
+        if (/^PC(?:\s|[-_#:]|\d|$)/i.test(raw)) return { kind: 'ignore' };
+        const tm = parseClockLine(raw);
+        if (tm) return { kind: 'time', value: tm };
+        const eq = extractEquipCandidate(raw);
+        if (eq) return { kind: 'equip', value: eq };
+        const p = parseAssigneeLine(raw);
+        if (p) return { kind: 'assignee', value: p };
+        return { kind: 'other' };
+      });
+      const eqIdx = [];
+      for (let i = 0; i < lines.length; i++) if (cls[i].kind === 'equip') eqIdx.push(i);
+      if (!eqIdx.length) {
+        entries.push({ work: '', equipLine: '', equip: null, assignee: null, time: '', lines: lines });
+        continue;
+      }
+      for (let j = 0; j < eqIdx.length; j++) {
+        const e = eqIdx[j];
+        let workLine = '';
+        for (let p = e - 1; p >= 0; p--) {
+          const k = cls[p].kind;
+          if (k === 'blank') continue;
+          if (k === 'other') workLine = lines[p];
+          break;
+        }
+        let end = lines.length;
+        if (j + 1 < eqIdx.length) {
+          const ne = eqIdx[j + 1];
+          let nw = ne;
+          for (let p = ne - 1; p > e; p--) {
+            if (cls[p].kind === 'other') { nw = p; break; }
+          }
+          end = nw;
+        }
+        let assignee = null, time = '';
+        for (let i = e + 1; i < end; i++) {
+          if (cls[i].kind === 'assignee' && !assignee) assignee = cls[i].value;
+          else if (cls[i].kind === 'time' && !time) time = cls[i].value;
+        }
+        entries.push({ work: workLine, equipLine: lines[e], equip: cls[e].value, assignee: assignee, time: time });
+      }
+    }
+    return entries;
+  }
+  function buildTrapText(entry, swing) {
+    const rec = ITEMS[entry.equip.key];
+    const lp = locPartsOf(rec);
+    const locLine = joinLoc([lp.line, floorShort(lp.floor), lp.pillar, lp.maker, lp.tmodel, lp.proc, pcsCompact(lp.pcs)]);
+    const tp = tailPartsOf(rec);
+    const work = cleanWorkName(entry.work);
+    const who = entry.assignee ? (entry.assignee.name + ' ' + entry.assignee.no) : '';
+    const lines = [
+      work,
+      who,
+      'ㅡㅡㅡㅡㅡㅡㅡㅡ',
+      locLine,
+      '',
+      rec[2],
+      'PC',
+      '',
+      swing || '',
+      entry.time || '-',
+      '',
+      '셋 ' + ymdDots(tp.setup, false),
+      '턴 ' + ymdDots(tp.turn, false),
+      '가 ' + (tp.mtbf || '-')
+    ];
+    if (informMeasureOn && /방치압/.test(String(entry.work || ''))) lines.push('', '측정후기입');
+    return lines.join('\n');
+  }
+
+  // ----- PM(정기) -----
+  function isPmWorkerLine(line) {
+    const s = String(line == null ? '' : line).trim();
+    if (!s || s.length > 24) return false;
+    if (/\d/.test(s)) return false;
+    if (/[:/]/.test(s)) return false;
+    if (/(인화|담당|기술팀|작업|변경|요청|정기|가동전|PM|무정지|미정|트랩교체|참관)/i.test(s)) return false;
+    if (!/^[가-힣A-Za-z\s·,&.]+$/.test(s)) return false;
+    if (!/[가-힣]/.test(s)) return false;
+    return true;
+  }
+  function parsePmJobs(text) {
+    const blocks = splitInformBlocks(text);
+    const jobs = [];
+    let cur = null;
+    for (let bi = 0; bi < blocks.length; bi++) {
+      const lines = blocks[bi];
+      let eq = null;
+      for (let i = 0; i < lines.length; i++) {
+        const e = extractEquipCandidate(lines[i]);
+        if (e) { eq = e; break; }
+      }
+      const isChange = lines.some(function(l) { return /(변경|요청)/.test(l); });
+      if (eq) {
+        cur = { equip: eq, blocks: [lines] };
+        jobs.push(cur);
+      } else if (cur && isChange) {
+        cur.blocks.push(lines);
+      }
+    }
+    return jobs;
+  }
+  function extractPmFields(lines) {
+    let time = '', assignee = null, worker = '';
+    for (let i = 0; i < lines.length; i++) {
+      const raw = lines[i];
+      if (isStampLine(raw)) continue;
+      const tm = parseClockLine(raw);
+      if (tm) { time = tm; continue; }
+      const p = parseAssigneeLine(raw);
+      if (p) { assignee = p; continue; }
+      if (isPmWorkerLine(raw)) worker = String(raw).trim();
+    }
+    return { time: time, assignee: assignee, worker: worker };
+  }
+  function pmEquipLine(key) {
+    const m = /^(.*?)-PM(\d+)$/i.exec(String(key));
+    if (m) return m[1] + '-' + m[2];
+    return String(key);
+  }
+  function buildPmText(job, swing) {
+    const key = job.equip.key;
+    const rec = ITEMS[key];
+    let fin = job.blocks[0];
+    for (let bi = 1; bi < job.blocks.length; bi++) {
+      if (job.blocks[bi].some(function(l) { return /(변경|요청)/.test(l); })) fin = job.blocks[bi];
+    }
+    const base = extractPmFields(job.blocks[0]);
+    const f = extractPmFields(fin);
+    const time = f.time || base.time || '-';
+    const worker = f.worker || (swing || '');
+    const lp = locPartsOf(rec);
+    const locLine = joinLoc([lp.line, pillarFirst(lp.pillar), lp.maker, lp.tmodel, lp.proc, pcsCompact(lp.pcs)]);
+    const tp = tailPartsOf(rec);
+    const sc = scMakerOf(rec);
+    const hn2 = (rec[3] && rec[3] !== 'HN2 미사용') ? rec[3] : 'HN2';
+    const lines = [
+      '가동전',
+      locLine,
+      '',
+      pmEquipLine(key),
+      rec[2],
+      'PC',
+      '',
+      time,
+      worker,
+      '',
+      '셋 ' + ymdDots(tp.setup, true),
+      '턴 ' + ymdDots(tp.turn, true),
+      '가 ' + (tp.mtbf || '-'),
+      '',
+      (sc || 'S/C') + ' 무정지 미정',
+      '트랩교체 미정',
+      '관리사 참관 미정',
+      '',
+      'H/J',
+      hn2
+    ];
+    return lines.join('\n');
+  }
+
+  function renderInformResults(kind, results) {
+    if (!informResultEl) return;
+    informResultEl.textContent = '';
+    if (!results.length) return;
+    const label = kind === 'pm' ? 'PM 결과' : '방치압 결과';
+    const okList = results.filter(function(r) { return r.ok; });
+    const failList = results.filter(function(r) { return !r.ok; });
+    if (failList.length) {
+      const card = makeEl('div', 'card empty');
+      card.style.textAlign = 'left';
+      card.appendChild(makeEl('strong', '', failList.length === 1 ? '호기를 찾지 못했어요' : ('호기를 찾지 못한 인폼 ' + failList.length + '건')));
+      failList.forEach(function(r) {
+        const dl = makeEl('div', '', r.msg);
+        dl.style.marginTop = '6px';
+        dl.style.fontSize = '13px';
+        dl.style.color = 'var(--quiet)';
+        card.appendChild(dl);
+      });
+      informResultEl.appendChild(card);
+    }
+    okList.forEach(function(r, idx) {
+      const card = makeEl('div', 'card result-card');
+      const head = makeEl('div', 'inform-result-head');
+      head.appendChild(makeEl('div', 'inform-result-label', okList.length > 1 ? (label + ' ' + (idx + 1) + '/' + okList.length) : label));
+      if (r.warn) {
+        const b = makeEl('span', 'badge ' + (r.warn === '빨간 글씨 항목' ? 'red' : 'type'));
+        b.textContent = r.warn;
+        head.appendChild(b);
+      }
+      card.appendChild(head);
+      const pre = makeEl('pre', 'output-box inform-pre', r.text);
+      card.appendChild(pre);
+      const btn = makeEl('button', 'primary-btn', '복사');
+      btn.type = 'button';
+      btn.addEventListener('click', function() { copyOutput(r.text, pre, btn); });
+      card.appendChild(btn);
+      informResultEl.appendChild(card);
+    });
+  }
+  function runInform(kind) {
+    informLastKind = kind;
+    if (!informResultEl) return;
+    if (!KEYS.length) {
+      informResultEl.textContent = '';
+      informResultEl.appendChild(makeEl('div', 'card empty', '일보 엑셀이 아직 없어요. 위 [일보 엑셀 올리기]로 P-PJT 자동화 운영 일보(.xlsx)를 먼저 올려 주세요.'));
+      return;
+    }
+    const raw = informInputEl ? informInputEl.value : '';
+    if (!raw.trim()) {
+      informResultEl.textContent = '';
+      informResultEl.appendChild(makeEl('div', 'card empty', kind === 'pm' ? 'PM 인폼을 붙여 넣고 [PM 데이터 만들기]를 눌러 주세요.' : '인폼을 붙여 넣고 [방치압 데이터 만들기]를 눌러 주세요.'));
+      return;
+    }
+    const swing = getInformSwing();
+    const results = [];
+    if (kind === 'pm') {
+      const jobs = parsePmJobs(raw);
+      if (!jobs.length) results.push({ ok: false, msg: '인폼에서 호기를 찾지 못했어요 — 예) 9.P1-A PM1 정기' });
+      jobs.forEach(function(job) {
+        const rec = ITEMS[job.equip.key];
+        if (!rec) { results.push({ ok: false, msg: (job.equip.text || '') + ' : 시트에 없어요' }); return; }
+        results.push({ ok: true, text: buildPmText(job, swing), warn: isRedRec(rec) ? '빨간 글씨 항목' : '' });
+      });
+    } else {
+      const entries = parseTrapEntries(raw);
+      if (!entries.length) results.push({ ok: false, msg: '인폼에서 호기를 찾지 못했어요 — 예) 트랩교체 방치압 측정 / P1-A / 홍길동님.12345 / 17:30' });
+      entries.forEach(function(entry) {
+        if (!entry.equip || !entry.equip.key || !ITEMS[entry.equip.key]) {
+          const qt = entry.equip ? entry.equip.text : (entry.equipLine || '');
+          let hint = '';
+          const cand = qt ? prefixList(qt) : [];
+          if (cand && cand.length) hint = ' — 비슷한 호기: ' + cand.slice(0, 4).join(', ');
+          results.push({ ok: false, msg: (qt || '(호기 줄 없음)') + ' : 시트에 없어요' + hint });
+          return;
+        }
+        const rec = ITEMS[entry.equip.key];
+        results.push({ ok: true, text: buildTrapText(entry, swing), warn: isRedRec(rec) ? '빨간 글씨 항목' : '' });
+      });
+    }
+    renderInformResults(kind, results);
+  }
+
+  if (informSwingEl) {
+    loadInformSwing();
+    informSwingEl.addEventListener('input', function() {
+      saveInformSwing();
+      if (informLastKind && informInputEl && informInputEl.value.trim()) runInform(informLastKind);
+    });
+    informSwingEl.addEventListener('change', saveInformSwing);
+  }
+  if (informTrapBtn) informTrapBtn.addEventListener('click', function() { runInform('trap'); });
+  if (informPmBtn) informPmBtn.addEventListener('click', function() { runInform('pm'); });
+  if (informMeasureBtn) informMeasureBtn.addEventListener('click', function() {
+    informMeasureOn = !informMeasureOn;
+    informMeasureBtn.classList.toggle('active', informMeasureOn);
+    informMeasureBtn.setAttribute('aria-pressed', informMeasureOn ? 'true' : 'false');
+    informMeasureBtn.textContent = informMeasureOn ? '측정후기입 붙이기 (방치압)' : '측정후기입 안 붙이기 (방치압)';
+    if (informLastKind === 'trap' && informInputEl && informInputEl.value.trim()) runInform('trap');
+  });
+  if (informClearBtn) informClearBtn.addEventListener('click', function() {
+    if (informInputEl) informInputEl.value = '';
+    if (informResultEl) informResultEl.textContent = '';
+    informLastKind = null;
+    if (informInputEl) informInputEl.focus();
+  });
+
   // ===== 초기화: 저장된 시트 링크/캐시 복원 · 활성 탭 =====
   function initSheetsUI() {
     if (cableUrlInput) cableUrlInput.value = getCableUrl();
@@ -2548,7 +3153,7 @@
     renderSpare();
     let savedTab = 'single';
     try { savedTab = sessionStorage.getItem('ppjt_active_tab') || 'single'; } catch {}
-    if (savedTab === 'batch' || savedTab === 'spare' || savedTab === 'single') switchTab(savedTab);
+    if (savedTab === 'batch' || savedTab === 'inform' || savedTab === 'spare' || savedTab === 'single') switchTab(savedTab);
   }
 
   rebuildIndex();
