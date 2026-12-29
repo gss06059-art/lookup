@@ -3051,7 +3051,7 @@
     const sc = scMakerOf(rec);
     const hn2Raw = String(rec[3] || '').trim();
     const hn2Maker = hn2Raw.replace(/^HN2\s*/i, '').trim();
-    const hn2 = (!hn2Maker || hn2Raw === 'HN2 미사용' || /^(NA|N\/A|-)$/i.test(hn2Maker)) ? 'HN2 NA' : hn2Raw;
+    const hn2 = (!hn2Maker || /^(미사용|NA|N\/A|-)$/i.test(hn2Maker)) ? 'HN2 NA' : 'HN2';
     const lines = [
       '가동전',
       locLine,
