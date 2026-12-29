@@ -1221,10 +1221,10 @@
         orDash(textAt(r, C.line)),
         orDash(textAt(r, C.floor)),
         pillarField(textAt(r, C.pillar), textAt(r, C.bay)),
-        orDash(textAt(r, C.proc)),
-        orDash(textAt(r, C.pcs)),
         orDash(textAt(r, C.tmaker)),
-        orDash(textAt(r, C.tmodel))
+        orDash(textAt(r, C.tmodel)),
+        orDash(textAt(r, C.proc)),
+        orDash(textAt(r, C.pcs))
       ].join(' / ');
       const line3 = `${orDash(textAt(r, C.model))} / ${orDash(textAt(r, C.serial))}`;
       const hn2 = textAt(r, C.hn2);

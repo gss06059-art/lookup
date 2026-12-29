@@ -8,7 +8,7 @@
 - **고정 복붙 출력 형식**
   ```
   {설비ID}-{C/H}
-  {단지} / {라인} / {층수} / {기둥번호(BAY가 다르면 기둥 X · BAY Y)} / {공정} / {세부공정(PCS)} / {TOOL MAKER} / {TOOL MODEL}
+  {단지} / {라인} / {층수} / {기둥번호(BAY가 다르면 기둥 X · BAY Y)} / {TOOL MAKER} / {TOOL MODEL} / {공정} / {세부공정(PCS)}
   {MODEL} / {SERIAL-NO}
   HN2 {미사용 또는 MAKER}
   S/C {MAKER 또는 N/A} / G/V {MAKER 또는 N/A} / H/J {MAKER 또는 N/A}
