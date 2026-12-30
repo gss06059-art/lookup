@@ -2,7 +2,7 @@
    사내 데이터는 여기에 저장하지 않습니다. (엑셀 업로드 데이터는 기기 IndexedDB에만 저장)
    scope 는 ./ (= /lookup/hs/) 전용이라 루트 평택 PWA(/lookup/)와 캐시/scope 가 겹치지 않습니다.
    정적 파일을 바꾸면 CACHE_VERSION 을 올려 주세요. */
-const CACHE_VERSION = 'hs-lookup-v5';
+const CACHE_VERSION = 'hs-lookup-v6';
 const CACHE_PREFIX = 'hs-lookup-';
 
 const APP_SHELL = [

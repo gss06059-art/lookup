@@ -197,6 +197,37 @@
     transition: transform 120ms ease-out, background 150ms ease-out, color 150ms ease-out;
   }
   .chip:active { transform: scale(0.96); }
+  .recent-area {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 0 2px;
+  }
+  .recent-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .recent-title {
+    font-size: 13px;
+    color: var(--quiet);
+    margin: 0;
+  }
+  .recent-clear {
+    border: none;
+    background: transparent;
+    color: var(--quiet);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 6px 4px;
+    min-height: 32px;
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .recent-clear:active { transform: scale(0.96); }
   .section-label {
     font-size: 13px;
     color: var(--quiet);
@@ -500,8 +531,8 @@
       </div>
     </div>
 
+    <div id="recentArea" class="recent-area"></div>
     <div id="resultArea" aria-live="polite"></div>
-    <div id="recentArea"></div>
 
     <details class="url-box" id="cablePanel">
       <summary>
@@ -1000,13 +1031,76 @@
     return b;
   }
 
-  function getRecent() {
-    try { return JSON.parse(sessionStorage.getItem('ppjt_recent_eq') || '[]'); } catch { return []; }
+  // ===== 최근 조회 이력 =====
+  // 기기에 계속 남도록 localStorage 사용(평택 전용 키 · 화성과 분리).
+  // 중간 타이핑이 쌓이지 않도록 엔터 실행 · 결과 항목 탭 · 결과가 나온 뒤 일정 시간 입력이 멈췄을 때만 저장한다.
+  const RECENT_KEY = 'ppjt_recent_searches_v1';
+  const RECENT_MAX = 10;
+  const RECENT_DELAY_MS = 1200;
+  let recentTimer = null;
+
+  function normRecentTerm(s) {
+    return String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
   }
-  function pushRecent(key) {
-    const arr = [key, ...getRecent().filter(x => x !== key)].slice(0, 6);
-    try { sessionStorage.setItem('ppjt_recent_eq', JSON.stringify(arr)); } catch {}
+  function recentSig(s) {
+    return normRecentTerm(s).toUpperCase().replace(/\s+/g, '').replace(/_/g, '-');
+  }
+  function getRecent() {
+    let raw;
+    try { raw = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'); } catch { return []; }
+    if (!Array.isArray(raw)) return [];
+    const out = [];
+    const seen = {};
+    for (let i = 0; i < raw.length; i++) {
+      const t = normRecentTerm(raw[i]);
+      const sig = recentSig(t);
+      if (!t || !sig || seen[sig]) continue;
+      seen[sig] = true;
+      out.push(t);
+      if (out.length >= RECENT_MAX) break;
+    }
+    return out;
+  }
+  function pushRecent(term) {
+    const t = normRecentTerm(term);
+    if (!t) return;
+    const sig = recentSig(t);
+    const arr = [t].concat(getRecent().filter(x => recentSig(x) !== sig)).slice(0, RECENT_MAX);
+    try { localStorage.setItem(RECENT_KEY, JSON.stringify(arr)); } catch {}
     renderRecent();
+  }
+  function cancelRecentTimer() {
+    if (recentTimer !== null) { clearTimeout(recentTimer); recentTimer = null; }
+  }
+  function clearRecent() {
+    cancelRecentTimer();
+    try { localStorage.removeItem(RECENT_KEY); } catch {}
+    renderRecent();
+  }
+  // 지금 검색창의 첫 줄이 실제 결과와 맞을 때만 이력에 넣을 값을 돌려준다
+  // (정확 일치 → 정규 호기명 · 목록 검색 → 3자 이상 입력한 검색어)
+  function recentCandidateFromQuery() {
+    const first = (qEl.value.split(/\r?\n/).map(s => s.trim()).filter(Boolean)[0] || '');
+    if (!first) return '';
+    const res = searchLine(first);
+    if (res.mode === 'exact') return res.key;
+    if (res.mode === 'list' && normText(first).length >= 3) return normRecentTerm(first);
+    return '';
+  }
+  function commitRecentFromQuery() {
+    cancelRecentTimer();
+    const cand = recentCandidateFromQuery();
+    if (cand) pushRecent(cand);
+  }
+  function scheduleRecentCommit() {
+    cancelRecentTimer();
+    const raw = qEl.value;
+    if (!recentCandidateFromQuery()) return;
+    recentTimer = setTimeout(() => {
+      recentTimer = null;
+      if (qEl.value !== raw) return;
+      commitRecentFromQuery();
+    }, RECENT_DELAY_MS);
   }
 
   function renderResult(key, extra, mode) {
@@ -1073,7 +1167,6 @@
       hint.textContent = '일반 글씨(사용 중) 기록이 없어 빨간 글씨 항목으로 표시했어요.';
       resultArea.appendChild(hint);
     }
-    pushRecent(key);
   }
 
   function renderList(keys, total) {
@@ -1108,6 +1201,7 @@
         autoResize(qEl, 140);
         clearBtn.classList.add('show');
         renderResult(k, [], 'dry');
+        pushRecent(k);
       });
       card.appendChild(row);
     });
@@ -1131,26 +1225,42 @@
   function renderRecent() {
     const arr = getRecent();
     recentArea.textContent = '';
-    if (!arr.length || qEl.value.trim()) return;
+    if (!arr.length) {
+      recentArea.style.display = 'none';
+      return;
+    }
+    recentArea.style.display = '';
+    const head = document.createElement('div');
+    head.className = 'recent-head';
     const lbl = document.createElement('div');
-    lbl.className = 'section-label';
+    lbl.className = 'recent-title';
     lbl.textContent = '최근 조회';
+    const clr = document.createElement('button');
+    clr.type = 'button';
+    clr.className = 'recent-clear';
+    clr.textContent = '지우기';
+    clr.setAttribute('aria-label', '최근 조회 이력 지우기');
+    clr.addEventListener('click', clearRecent);
+    head.appendChild(lbl);
+    head.appendChild(clr);
     const wrap = document.createElement('div');
     wrap.className = 'chips';
-    arr.forEach(k => {
+    arr.forEach(t => {
       const c = document.createElement('button');
       c.type = 'button';
       c.className = 'chip';
-      c.textContent = k;
+      c.textContent = t;
       c.addEventListener('click', () => {
-        qEl.value = k;
+        cancelRecentTimer();
+        qEl.value = t;
         autoResize(qEl, 140);
         clearBtn.classList.add('show');
-        renderResult(k, [], 'dry');
+        updateSingle();
+        pushRecent(t);
       });
       wrap.appendChild(c);
     });
-    recentArea.appendChild(lbl);
+    recentArea.appendChild(head);
     recentArea.appendChild(wrap);
   }
 
@@ -1175,7 +1285,7 @@
     d2.textContent = "'이력'과 'GCS' 시트를 읽어 이 기기에 저장하니, 한 번만 넣으면 오프라인에서도 계속 써요.";
     card.appendChild(d2);
     resultArea.appendChild(card);
-    recentArea.textContent = '';
+    renderRecent();
   }
 
   function updateSingle() {
@@ -1195,6 +1305,7 @@
       card.appendChild(document.createTextNode('예) 호기명-PM1 · 시리얼번호 · 모델명 · 기둥번호'));
       resultArea.appendChild(card);
       lastResult = null;
+      cancelRecentTimer();
       renderRecent();
       return;
     }
@@ -1205,12 +1316,14 @@
     if (res.mode === 'exact') renderResult(res.key, extra, 'dry');
     else if (res.mode === 'list') renderList(res.keys, res.total);
     else renderNotFound(first);
+    if (res.mode === 'exact' || res.mode === 'list') scheduleRecentCommit();
+    else cancelRecentTimer();
     renderRecent();
   }
 
   qEl.addEventListener('input', updateSingle);
   qEl.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); qEl.blur(); }
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); qEl.blur(); commitRecentFromQuery(); }
   });
   clearBtn.addEventListener('click', () => {
     qEl.value = '';

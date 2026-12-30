@@ -311,6 +311,37 @@
     background: var(--key);
     color: var(--on-key);
   }
+  .recent-area {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 0 2px;
+  }
+  .recent-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .recent-title {
+    font-size: 13px;
+    color: var(--quiet);
+    margin: 0;
+  }
+  .recent-clear {
+    border: none;
+    background: transparent;
+    color: var(--quiet);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 6px 4px;
+    min-height: 32px;
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .recent-clear:active { transform: scale(0.96); }
   .btn-row {
     display: grid;
     grid-template-columns: 1fr auto;
@@ -650,8 +681,8 @@
         <button type="button" class="chip" data-sample="ABC125-PM2">ABC125-PM2</button>
       </div>
     </div>
+    <div id="recentArea" class="recent-area"></div>
     <div id="resultArea"></div>
-    <div id="recentArea"></div>
     <details class="hn2-update" id="hn2BulkBox">
       <summary>HN2 이력 붙여넣기 업데이트</summary>
       <div class="hn2-update-body">
@@ -895,13 +926,76 @@
   hotGunBtn.textContent = `HOT GUN (${HOT_GUN.length})`;
   let showHotGun = false;
 
-  function getRecent() {
-    try { return JSON.parse(sessionStorage.getItem('hs_recent_eq') || '[]'); } catch { return []; }
+  // ===== 최근 조회 이력 =====
+  // 기기에 계속 남도록 localStorage 사용(화성 전용 키 · 평택과 분리).
+  // 중간 타이핑이 쌓이지 않도록 엔터 실행 · 결과 항목 탭 · 결과가 나온 뒤 일정 시간 입력이 멈췄을 때만 저장한다.
+  const RECENT_KEY = 'hs_recent_searches_v1';
+  const RECENT_MAX = 10;
+  const RECENT_DELAY_MS = 1200;
+  let recentTimer = null;
+
+  function normRecentTerm(s) {
+    return String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
   }
-  function pushRecent(key) {
-    const arr = [key, ...getRecent().filter(x => x !== key)].slice(0, 6);
-    try { sessionStorage.setItem('hs_recent_eq', JSON.stringify(arr)); } catch {}
+  function recentSig(s) {
+    return normRecentTerm(s).toUpperCase().replace(/\s+/g, '').replace(/_/g, '-');
+  }
+  function getRecent() {
+    let raw;
+    try { raw = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'); } catch { return []; }
+    if (!Array.isArray(raw)) return [];
+    const out = [];
+    const seen = {};
+    for (let i = 0; i < raw.length; i++) {
+      const t = normRecentTerm(raw[i]);
+      const sig = recentSig(t);
+      if (!t || !sig || seen[sig]) continue;
+      seen[sig] = true;
+      out.push(t);
+      if (out.length >= RECENT_MAX) break;
+    }
+    return out;
+  }
+  function pushRecent(term) {
+    const t = normRecentTerm(term);
+    if (!t) return;
+    const sig = recentSig(t);
+    const arr = [t].concat(getRecent().filter(x => recentSig(x) !== sig)).slice(0, RECENT_MAX);
+    try { localStorage.setItem(RECENT_KEY, JSON.stringify(arr)); } catch {}
     renderRecent();
+  }
+  function cancelRecentTimer() {
+    if (recentTimer !== null) { clearTimeout(recentTimer); recentTimer = null; }
+  }
+  function clearRecent() {
+    cancelRecentTimer();
+    try { localStorage.removeItem(RECENT_KEY); } catch {}
+    renderRecent();
+  }
+  // 지금 검색창의 첫 줄이 실제 결과와 맞을 때만 이력에 넣을 값을 돌려준다
+  // (정확 일치 → 정규 호기명 · 목록 검색 → 3자 이상 입력한 검색어)
+  function recentCandidateFromQuery() {
+    const first = (qEl.value.split(/\r?\n/).map(s => s.trim()).filter(Boolean)[0] || '');
+    if (!first) return '';
+    const r = lookup(first);
+    if (r.exact) return r.exact;
+    if (r.matches && r.matches.length && normalizeKey(first).length >= 3) return normRecentTerm(first);
+    return '';
+  }
+  function commitRecentFromQuery() {
+    cancelRecentTimer();
+    const cand = recentCandidateFromQuery();
+    if (cand) pushRecent(cand);
+  }
+  function scheduleRecentCommit() {
+    cancelRecentTimer();
+    const raw = qEl.value;
+    if (!recentCandidateFromQuery()) return;
+    recentTimer = setTimeout(() => {
+      recentTimer = null;
+      if (qEl.value !== raw) return;
+      commitRecentFromQuery();
+    }, RECENT_DELAY_MS);
   }
   function autoResize(el, maxH) {
     el.style.height = 'auto';
@@ -1552,7 +1646,6 @@
       hint.textContent = '일반 글씨(현재 RUN) 기록이 없어 빨간 글씨 항목으로 표시했어요.';
       resultArea.appendChild(hint);
     }
-    pushRecent(key);
   }
   function renderList(titleText, keys) {
     lastResult = null;
@@ -1589,6 +1682,7 @@
         autoResize(qEl, 140);
         clearBtn.classList.add('show');
         renderResult(k, []);
+        pushRecent(k);
       });
       card.appendChild(row);
     });
@@ -1598,26 +1692,44 @@
   function renderRecent() {
     const arr = getRecent();
     recentArea.innerHTML = '';
-    if (!arr.length || qEl.value.trim() || showHotGun) return;
+    if (!arr.length) {
+      recentArea.style.display = 'none';
+      return;
+    }
+    recentArea.style.display = '';
+    const head = document.createElement('div');
+    head.className = 'recent-head';
     const lbl = document.createElement('div');
-    lbl.className = 'section-label';
+    lbl.className = 'recent-title';
     lbl.textContent = '최근 조회';
+    const clr = document.createElement('button');
+    clr.type = 'button';
+    clr.className = 'recent-clear';
+    clr.textContent = '지우기';
+    clr.setAttribute('aria-label', '최근 조회 이력 지우기');
+    clr.addEventListener('click', clearRecent);
+    head.appendChild(lbl);
+    head.appendChild(clr);
     const wrap = document.createElement('div');
     wrap.className = 'chips';
-    arr.forEach(k => {
+    arr.forEach(t => {
       const c = document.createElement('button');
       c.type = 'button';
       c.className = 'chip';
-      c.textContent = k;
+      c.textContent = t;
       c.addEventListener('click', () => {
-        qEl.value = k;
+        cancelRecentTimer();
+        showHotGun = false;
+        hotGunBtn.classList.remove('active');
+        qEl.value = t;
         autoResize(qEl, 140);
         clearBtn.classList.add('show');
-        renderResult(k, []);
+        updateSingle();
+        pushRecent(t);
       });
       wrap.appendChild(c);
     });
-    recentArea.appendChild(lbl);
+    recentArea.appendChild(head);
     recentArea.appendChild(wrap);
   }
   function updateSingle() {
@@ -1637,6 +1749,7 @@
         resultArea.innerHTML = '<div class="card empty">호기명을 입력하거나 카톡 인폼을 그대로 붙여 넣으세요.<br>일반 글씨 · DRY 펌프 우선으로 바로 뽑아 드려요.</div>';
         lastResult = null;
       }
+      cancelRecentTimer();
       renderRecent();
       return;
     }
@@ -1647,9 +1760,14 @@
     if (exact) renderResult(exact, lines.slice(1));
     else if (matches.length) renderList(`검색 결과 ${matches.length}건`, matches);
     else { resultArea.innerHTML = `<div class="card empty"><strong>${lines[0]}</strong><br>시트에 없어요.</div>`; lastResult = null; }
+    if (exact || matches.length) scheduleRecentCommit();
+    else cancelRecentTimer();
     renderRecent();
   }
   qEl.addEventListener('input', updateSingle);
+  qEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); qEl.blur(); commitRecentFromQuery(); }
+  });
   clearBtn.addEventListener('click', () => {
     qEl.value = '';
     showHotGun = false;
@@ -1663,6 +1781,7 @@
     if (showHotGun) {
       qEl.value = '';
       clearBtn.classList.remove('show');
+      cancelRecentTimer();
       renderList(`HOT GUN 현재 RUN (${HOT_GUN.length})`, HOT_GUN);
       renderRecent();
     } else updateSingle();
