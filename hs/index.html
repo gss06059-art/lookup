@@ -204,14 +204,15 @@
   }
   .tabs {
     display: grid;
-    grid-template-columns: 1fr 1fr 1fr;
-    gap: 6px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 5px;
     background: var(--card);
     padding: 5px;
     border-radius: 14px;
   }
   .tab-btn {
     min-height: 44px;
+    padding: 0 4px;
     border: none;
     border-radius: 10px;
     background: transparent;
@@ -219,6 +220,7 @@
     font-family: inherit;
     font-size: 15px;
     font-weight: 600;
+    white-space: nowrap;
     cursor: pointer;
     transition: background 150ms ease-out, color 150ms ease-out, transform 120ms ease-out;
   }
@@ -644,8 +646,20 @@
     width: auto;
     vertical-align: middle;
   }
+  /* 메모 */
+  .memo-card { display: flex; flex-direction: column; gap: 10px; }
+  .memo-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .memo-title { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: -0.01em; }
+  .memo-status { font-size: 12px; color: var(--quiet); white-space: nowrap; }
+  textarea.memo-input { min-height: 240px; max-height: 560px; padding: 14px; resize: vertical; }
+  .memo-actions { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+  .memo-actions .primary-btn, .memo-actions .ghost-btn { min-height: 44px; font-size: 14px; padding: 0 16px; }
+  .primary-btn:disabled { opacity: 0.45; cursor: default; }
+  .primary-btn:disabled:active { transform: none; }
   @media (max-width: 420px) {
     h1 { font-size: 20px; }
+    .tabs { gap: 3px; }
+    .tab-btn { font-size: 13px; padding: 0 2px; }
   }
 </style>
 </head>
@@ -665,6 +679,7 @@
     <button type="button" class="tab-btn active" id="tabSingle" role="tab" aria-selected="true">호기 조회</button>
     <button type="button" class="tab-btn" id="tabBatch" role="tab" aria-selected="false">하루 작업</button>
     <button type="button" class="tab-btn" id="tabSpare" role="tab" aria-selected="false">SPARE</button>
+    <button type="button" class="tab-btn" id="tabMemo" role="tab" aria-selected="false">메모</button>
   </nav>
 
   <!-- TAB 1: SINGLE -->
@@ -753,6 +768,21 @@
       <div class="hint" id="spareStatus" style="padding:0;"></div>
     </div>
     <div id="spareResult"></div>
+  </section>
+
+  <!-- TAB 4: 메모 -->
+  <section class="panel" id="panelMemo">
+    <div class="card memo-card">
+      <div class="memo-head">
+        <h2 class="memo-title">메모</h2>
+        <span class="memo-status" id="memoStatus">0자</span>
+      </div>
+      <textarea id="memoInput" class="memo-input" placeholder="메모를 적어 두세요." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="메모"></textarea>
+      <div class="memo-actions">
+        <button type="button" class="primary-btn" id="memoCopy">복사</button>
+        <button type="button" class="ghost-btn" id="memoClear">지우기</button>
+      </div>
+    </div>
   </section>
   <footer class="license-note">
     <div>Excel parsing by <a href="https://sheetjs.com/" target="_blank" rel="noopener">SheetJS</a> (Apache-2.0) · <a href="./THIRD_PARTY_LICENSES.txt" target="_blank" rel="noopener">라이선스 고지</a></div>
@@ -882,14 +912,17 @@
   const tabSingle = document.getElementById('tabSingle');
   const tabBatch = document.getElementById('tabBatch');
   const tabSpare = document.getElementById('tabSpare');
+  const tabMemo = document.getElementById('tabMemo');
   const panelSingle = document.getElementById('panelSingle');
   const panelBatch = document.getElementById('panelBatch');
   const panelSpare = document.getElementById('panelSpare');
+  const panelMemo = document.getElementById('panelMemo');
   function switchTab(which) {
     [
       ['single', tabSingle, panelSingle],
       ['batch', tabBatch, panelBatch],
       ['spare', tabSpare, panelSpare],
+      ['memo', tabMemo, panelMemo],
     ].forEach(([name, btn, panel]) => {
       const active = which === name;
       btn.classList.toggle('active', active);
@@ -901,6 +934,7 @@
   tabSingle.addEventListener('click', () => switchTab('single'));
   tabBatch.addEventListener('click', () => switchTab('batch'));
   tabSpare.addEventListener('click', () => switchTab('spare'));
+  tabMemo.addEventListener('click', () => switchTab('memo'));
 
   function selectAndCopy(outEl, btn) {
     try {
@@ -2864,10 +2898,91 @@
     } catch {}
   }
 
+  // ===== TAB 4: 메모 (화성 전용 키 · 평택 메모와 분리 · 엑셀/조회/SPARE와 무관) =====
+  const MEMO_KEY = 'hs_memo_v1';
+  const memoInputEl = document.getElementById('memoInput');
+  const memoStatusEl = document.getElementById('memoStatus');
+  const memoCopyBtn = document.getElementById('memoCopy');
+  const memoClearBtn = document.getElementById('memoClear');
+  let memoSavedOk = true;
+  let memoTouched = false;
+  function flashMemoBtn(btn, msg) {
+    const prev = btn.textContent;
+    btn.textContent = msg;
+    clearTimeout(btn._t);
+    btn._t = setTimeout(function() { btn.textContent = prev; }, 1700);
+  }
+  function renderMemoStatus() {
+    const len = memoInputEl.value.length;
+    let txt = len.toLocaleString() + '자';
+    if (len > 0 || memoTouched) txt += memoSavedOk ? ' · 자동 저장됨' : ' · 저장 실패';
+    memoStatusEl.textContent = txt;
+    memoCopyBtn.disabled = len === 0;
+  }
+  function saveMemo() {
+    try { localStorage.setItem(MEMO_KEY, memoInputEl.value); memoSavedOk = true; }
+    catch { memoSavedOk = false; }
+    renderMemoStatus();
+  }
+  function memoLegacyCopy(text) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '0';
+      ta.style.left = '0';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      if (ta.setSelectionRange) ta.setSelectionRange(0, text.length);
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch { ok = false; }
+      document.body.removeChild(ta);
+      return ok;
+    } catch { return false; }
+  }
+  function copyMemo() {
+    const text = memoInputEl.value;
+    if (!text) return; // 빈 메모는 버튼 자체가 비활성화됨
+    const done = (ok) => flashMemoBtn(memoCopyBtn, ok ? '복사됨' : '복사 실패');
+    if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        navigator.clipboard.writeText(text).then(() => done(true), () => done(memoLegacyCopy(text)));
+        return;
+      } catch {}
+    }
+    done(memoLegacyCopy(text));
+  }
+  function clearMemo() {
+    if (!memoInputEl.value) { memoInputEl.focus(); return; }
+    let ok = false;
+    try { ok = window.confirm('메모를 지울까요?'); } catch { ok = false; }
+    if (!ok) return;
+    memoInputEl.value = '';
+    memoTouched = true;
+    saveMemo();
+    memoInputEl.focus();
+  }
+  (function initMemo() {
+    let saved = null;
+    try { saved = localStorage.getItem(MEMO_KEY); } catch { memoSavedOk = false; }
+    memoInputEl.value = saved || '';
+    if (memoInputEl.value) memoTouched = true;
+    memoInputEl.addEventListener('input', function() { memoTouched = true; saveMemo(); });
+    memoInputEl.addEventListener('blur', saveMemo);
+    memoCopyBtn.addEventListener('click', copyMemo);
+    memoClearBtn.addEventListener('click', clearMemo);
+    renderMemoStatus();
+  })();
+  try { document.addEventListener('visibilitychange', function() { if (document.visibilityState === 'hidden') saveMemo(); }); } catch {}
+  try { window.addEventListener('pagehide', saveMemo); } catch {}
+
   // Restore last tab
   try {
     const savedTab = sessionStorage.getItem('hs_active_tab');
-    if (savedTab === 'batch' || savedTab === 'spare') switchTab(savedTab);
+    if (savedTab === 'batch' || savedTab === 'spare' || savedTab === 'memo') switchTab(savedTab);
   } catch {}
   renderMeta();
   updateSingle();
